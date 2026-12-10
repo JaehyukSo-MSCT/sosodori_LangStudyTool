@@ -41,12 +41,13 @@
 ## 4. Git 규칙 (D-010)
 
 - **저장소**: https://github.com/JaehyukSo-MSCT/sosodori_LangStudyTool (대표 개인 계정, 비공개)
+- **개발 브랜치**: https://github.com/JaehyukSo-MSCT/sosodori_LangStudyTool/tree/dev — 개발은 여기서 진행 (대표 확인 2026-12-10)
 
 | 브랜치 | 용도 |
 |---|---|
 | `dev` | 작업. **모든 작업은 여기서만 한다.** |
-| `stg` | 검수 (필요해지면 만든다) |
-| `prod` | 운영 (필요해지면 만든다) |
+| `stg` | 검수 |
+| `prod` | 운영 |
 | `main` | **사용하지 않는다.** |
 
 - 작업 시작 전 `git branch`로 현재 브랜치가 `dev`인지 확인한다.
