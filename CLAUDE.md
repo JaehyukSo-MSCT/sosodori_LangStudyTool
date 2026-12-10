@@ -65,8 +65,9 @@
 3. 작업 단위마다 커밋.
 4. 끝나면 문서 갱신:
    - [docs/PROGRESS.md](docs/PROGRESS.md) — 완료 / 진행 중 / 다음 할 일 / 기억할 사항
-   - [docs/FEATURES.md](docs/FEATURES.md) — **실기기에서 완료 기준을 확인한 것만** `[ ]` → `[x]`
-   - [README.md](README.md) — 진행 현황 표, 마지막 갱신 날짜
+   - [docs/TODO.md](docs/TODO.md) — 끝난 항목 `[ ]` → `[x]` (기능은 **실기기에서 완료 기준을 확인한 것만**), 맨 위 진행 현황 숫자도. 체크박스는 **TODO.md에서만** 고친다
+   - 그다음 `powershell -ExecutionPolicy Bypass -File scripts\sync-todo.ps1` → README 할 일 목록을 TODO.md와 **똑같이** 맞춘다 (대표 요청 2026-12-10: README = TODO 항상 같은 내용)
+   - [README.md](README.md) — 마지막 갱신 날짜
    - 새 결정 → [docs/DECISIONS.md](docs/DECISIONS.md)
    - 화면이 바뀌면 → [docs/SCREENS.md](docs/SCREENS.md)의 그 화면, 공통 규칙이 바뀌면 [docs/UIUX.md](docs/UIUX.md) (**최종 상태만**, 변경 과정은 PROGRESS·DECISIONS에)
    - 새 용어가 생기면 → [docs/TERMS.md](docs/TERMS.md)
@@ -86,7 +87,8 @@
 | [README.md](README.md) | 한눈에 보는 요약판: 결정 요약 + 진행 현황 |
 | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | 요구사항 원문(대표 작성, 그대로 보존) + 정리 |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | 결정 사항과 이유(D-xxx), 미정 사항(U-xxx) |
-| [docs/FEATURES.md](docs/FEATURES.md) | **기능 정의서** — 기능별 체크박스 + 완료 기준 |
+| [docs/TODO.md](docs/TODO.md) | **할 일 목록** — 카테고리별 체크박스 (원본). README에 똑같이 복사됨 |
+| [docs/FEATURES.md](docs/FEATURES.md) | **기능 정의서** — 기능별 설명 + 완료 기준 |
 | [docs/UIUX.md](docs/UIUX.md) | 여러 화면 공통 UI/UX 규칙 (버튼·판·시간 표시·색 등)의 최종 결정 |
 | [docs/SCREENS.md](docs/SCREENS.md) | 화면 설명 — 화면마다 배치·요소·누르면 되는 일·사용법 |
 | [docs/TERMS.md](docs/TERMS.md) | 용어 정리 — 문서에서 쓰는 말과 뜻 |
