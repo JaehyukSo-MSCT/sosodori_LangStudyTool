@@ -12,6 +12,32 @@
 
 ---
 
+## 🏗 구조 요약
+
+```
+[화면 (Flutter)]   재생 화면 · 최근 목록 · 설정
+        ▼
+[PlayerService]   정확 이동 · 구간 반복 · 속도 · 자막을 한 곳에서 처리
+        ▼
+[media_kit → mpv → FFmpeg]   영상 · 소리 · 자막 풀기
+
+[폰 안 저장소]   최근 목록 · 영상별 위치·싱크·구간 · 앱 설정
+```
+
+- 화면은 재생 엔진을 직접 부르지 않고 반드시 `PlayerService`를 거칩니다 — 정확 이동 규칙(D-004)을 한 곳에서 지키기 위해.
+
+상세: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+
+---
+
+## 🌿 브랜치 규칙
+
+- `dev`: 모든 작업 · `stg`: 검수(대표가 폰에 설치해 테스트) · `prod`: 운영(매일 쓰는 배포본) · `main`: 사용 안 함
+- 반영은 `dev → stg → prod` 순서로, 대표가 GitHub PR로 승인합니다 (D-010).
+- 저장소: https://github.com/JaehyukSo-MSCT/sosodori_LangStudyTool (비공개)
+
+---
+
 ## 📚 문서 안내
 
 어떤 문서가 무엇을 위한 것이고, 언제 고치는지 정리한 표입니다. 작업 규칙은 [CLAUDE.md](CLAUDE.md) 5장에 있습니다.
@@ -245,24 +271,6 @@
 
 ---
 
-## 🏗 구조 요약
-
-```
-[화면 (Flutter)]   재생 화면 · 최근 목록 · 설정
-        ▼
-[PlayerService]   정확 이동 · 구간 반복 · 속도 · 자막을 한 곳에서 처리
-        ▼
-[media_kit → mpv → FFmpeg]   영상 · 소리 · 자막 풀기
-
-[폰 안 저장소]   최근 목록 · 영상별 위치·싱크·구간 · 앱 설정
-```
-
-- 화면은 재생 엔진을 직접 부르지 않고 반드시 `PlayerService`를 거칩니다 — 정확 이동 규칙(D-004)을 한 곳에서 지키기 위해.
-
-상세: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-
----
-
 ## ▶️ 실행하기
 
 > 앱 코드는 아직 없습니다. 앱 뼈대(F1-1)를 만든 뒤 이 절차를 실제와 맞게 고칩니다.
@@ -279,11 +287,3 @@
    ```powershell
    flutter run
    ```
-
----
-
-## 🌿 브랜치 규칙
-
-- `dev`: 모든 작업 · `stg`: 검수(대표가 폰에 설치해 테스트) · `prod`: 운영(매일 쓰는 배포본) · `main`: 사용 안 함
-- 반영은 `dev → stg → prod` 순서로, 대표가 GitHub PR로 승인합니다 (D-010).
-- 저장소: https://github.com/JaehyukSo-MSCT/sosodori_LangStudyTool (비공개)
