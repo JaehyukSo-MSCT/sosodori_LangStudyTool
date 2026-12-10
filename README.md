@@ -40,7 +40,9 @@
 | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | 요구사항 원문 + 정리 |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | 결정·미정 사항 |
 | [docs/FEATURES.md](docs/FEATURES.md) | 기능 정의서 (체크박스 + 완료 기준) |
-| [docs/UIUX.md](docs/UIUX.md) | 화면 배치·조작 방식 |
+| [docs/UIUX.md](docs/UIUX.md) | 공통 UI/UX 규칙 |
+| [docs/SCREENS.md](docs/SCREENS.md) | 화면 설명 (화면별 배치·기능·사용법) |
+| [docs/TERMS.md](docs/TERMS.md) | 용어 정리 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 앱 구조 |
 | [docs/PROGRESS.md](docs/PROGRESS.md) | 진행 상황 |
 | [docs/TEST_CHECKLIST.md](docs/TEST_CHECKLIST.md) | 대표 실기기 테스트 목록 |
