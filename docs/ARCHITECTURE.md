@@ -78,6 +78,7 @@ docs/                  문서
 | 아이폰 | Mac 또는 클라우드 빌드 (U-002) |
 | Flutter | 3.50.2 stable (Dart 3.14.2), `C:\dev\flutter` |
 | Android Studio | `C:\Program Files\Android\Android Studio` (winget 설치) |
+| Android SDK | `C:\Android\Sdk` — 사용자 폴더(`C:\Users\Jaehyuk So`)에 띄어쓰기가 있어 NDK 빌드 오류를 피하려고 옮김. `flutter config --android-sdk`로 지정. 가상 폰(에뮬레이터) 포함 |
 | JDK | Android Studio에 든 JDK 25 (`...\Android Studio\jbr`) — `flutter config --jdk-dir`로 지정 (대표 선택 2026-12-10) |
 | 편집기 | VS Code + Flutter·Dart 확장 |
 | 참고 | `flutter doctor`의 Visual Studio 항목(윈도우 PC용 앱 빌드)은 이 앱에 필요 없어 무시한다 |
