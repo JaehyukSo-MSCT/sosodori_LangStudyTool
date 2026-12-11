@@ -65,13 +65,13 @@
 | 구분 | 상태 |
 |---|---|
 | 문서·규칙 세팅 | ✅ 완료 |
-| 개발 PC 프로그램 설치 (Flutter, Android Studio, Android SDK, JDK 25, VS Code 확장) | 🔄 진행 중 — 남은 것: 명령줄 도구·라이선스 동의, 시험용 폰 연결 |
+| 개발 PC 프로그램 설치 (Flutter, Android Studio, Android SDK, JDK 25, VS Code 확장) | 🔄 PC 준비 완료(`flutter doctor` 통과) — 남은 것: 시험용 폰 연결 |
 | 1단계 · 안드로이드 기본 (F1~F4, 정확 이동 포함) | ⬜ 시작 전 |
 | 2단계 · 공부 기능 (F5~F8: 자막·싱크·구간 반복·속도) | ⬜ 시작 전 |
 | 3단계 · 편의 (F9 이어 보기·설정 저장) | ⬜ 시작 전 |
 | 4단계 · 아이폰 (F10) | ⬜ 시작 전 |
 
-> 체크리스트: 완료 14 / 전체 95 · 마지막 갱신: 2026-12-11 · 상세 진행 기록: [docs/PROGRESS.md](docs/PROGRESS.md)
+> 체크리스트: 완료 16 / 전체 95 · 마지막 갱신: 2026-12-11 · 상세 진행 기록: [docs/PROGRESS.md](docs/PROGRESS.md)
 
 ---
 
@@ -122,7 +122,7 @@
 | # | 카테고리 | 완료 / 전체 |
 |---|---|---|
 | 1 | 📄 문서 | 9 / 9 |
-| 2 | 🛠 개발 환경 | 5 / 9 |
+| 2 | 🛠 개발 환경 | 7 / 9 |
 | 3 | ❓ 결정할 것 | 0 / 9 |
 | 4 | 🧱 앱 뼈대 (F1) | 0 / 4 |
 | 5 | 📂 영상 열기 · 최근 목록 (F2) | 0 / 5 |
@@ -135,7 +135,7 @@
 | 12 | 💾 이어 보기 · 설정 저장 (F9) | 0 / 6 |
 | 13 | 🚀 테스트 · 배포 | 0 / 4 |
 | 14 | 🍎 아이폰 (F10) | 0 / 6 |
-| | **합계** | **14 / 95** |
+| | **합계** | **16 / 95** |
 
 ### 1. 📄 문서
 - [x] 작업 규칙 (CLAUDE.md)
@@ -152,11 +152,11 @@
 - [x] Flutter SDK 설치 (`C:\dev\flutter`)
 - [x] Android Studio 설치
 - [x] Android SDK 설치 — `C:\Android\Sdk` (띄어쓰기 없는 위치)
-- [ ] Android SDK 명령줄 도구(cmdline-tools) 설치 · 라이선스 동의 *(대표 직접)*
+- [x] Android SDK 명령줄 도구(cmdline-tools) 설치 · 라이선스 동의 (마법사에서 동의, 별도 명령 불필요)
 - [x] JDK 연결 — Android Studio에 든 JDK 25 사용 (대표 선택 2026-12-10)
 - [x] VS Code에 Flutter 확장 설치
 - [ ] 폰 개발자 모드 · USB 디버깅 켜기 *(대표 직접 — 시험용 폰 따로 준비 중)*
-- [ ] `flutter doctor` 모두 통과
+- [x] `flutter doctor` 통과 — Android toolchain √ (Visual Studio ✕는 윈도우 PC 앱용이라 무관)
 - [ ] 시험 앱을 폰에 설치 · 실행
 
 ### 3. ❓ 결정할 것 (DECISIONS 미정)

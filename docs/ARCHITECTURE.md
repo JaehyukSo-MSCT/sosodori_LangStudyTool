@@ -81,4 +81,5 @@ docs/                  문서
 | Android SDK | `C:\Android\Sdk` — 사용자 폴더(`C:\Users\Jaehyuk So`)에 띄어쓰기가 있어 NDK 빌드 오류를 피하려고 옮김. `flutter config --android-sdk`로 지정. 가상 폰(에뮬레이터) 포함 |
 | JDK | Android Studio에 든 JDK 25 (`...\Android Studio\jbr`) — `flutter config --jdk-dir`로 지정 (대표 선택 2026-12-10) |
 | 편집기 | VS Code + Flutter·Dart 확장 |
+| 프로젝트 폴더 | `C:\dev\sosodori_LangStudyTool` (띄어쓰기 없는 경로 — 빌드 도구 오류 예방) |
 | 참고 | `flutter doctor`의 Visual Studio 항목(윈도우 PC용 앱 빌드)은 이 앱에 필요 없어 무시한다 |
