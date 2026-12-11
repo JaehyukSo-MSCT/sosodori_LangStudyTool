@@ -7,6 +7,10 @@
 
 ## ✅ 완료
 
+- **2026-12-11 결정 4가지** (대표 결정)
+  - 화면 방향 가로·세로 둘 다, 이동 간격 하나로, 반복 중 구간 밖 이동해도 반복 유지 (D-011).
+  - 제스처: 더블 탭도 버튼과 같은 정확 이동으로 넣음, 밀기는 없음 (D-008 변경). 기능 F4-7 추가, CLAUDE.md 7장 3번 규칙 수정.
+
 - **2026-12-11 개발 PC 준비** — `flutter doctor`에서 Android toolchain 통과
   - Flutter 3.50.2, Android Studio, Android SDK(`C:\Android\Sdk`, 가상 폰 포함), 명령줄 도구, JDK 25(Android Studio 안), VS Code 확장.
   - 프로젝트 폴더를 `C:\dev\sosodori_LangStudyTool`로 바꿈 (띄어쓰기 제거 — 빌드 도구 오류 예방). GitHub 연결은 그대로.
@@ -25,7 +29,7 @@
 
 ## ⏭ 다음 할 일
 
-1. 대표 확인: DECISIONS.md 미정 사항(U-001~U-004, U-006~U-010), UIUX.md의 ❓ 항목
+1. 대표 확인: DECISIONS.md 남은 미정 사항(U-001~U-004, U-009), UIUX.md·SCREENS.md의 ❓ 항목
 2. F1 앱 뼈대 — 폰 없이도 가상 폰(에뮬레이터)으로 먼저 시작 가능
 3. 시험용 폰 연결 → **F4 정확 이동을 가장 먼저 검증** (이 앱의 핵심이자 가장 큰 기술 위험)
 
