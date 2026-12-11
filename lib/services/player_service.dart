@@ -1,0 +1,79 @@
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+
+/// 재생 엔진(media_kit → mpv)을 감싸는 **단 하나의 창구**.
+///
+/// 화면은 media_kit을 직접 부르지 않고 반드시 이 클래스를 거친다 (ARCHITECTURE 1장).
+/// 이유: "정확 탐색만 쓴다"(D-004) 같은 규칙을 한 곳에서 지키기 위해서다.
+/// 화면 여기저기서 엔진을 직접 부르면 언젠가 빠른(키프레임) 탐색이 섞여 들어간다.
+class PlayerService {
+  PlayerService() {
+    _player = Player();
+    videoController = VideoController(
+      _player,
+      configuration: kUseEmulatorVideoOutput
+          ? const VideoControllerConfiguration(
+              vo: 'mediacodec_embed',
+              hwdec: 'mediacodec',
+            )
+          : const VideoControllerConfiguration(),
+    );
+  }
+
+  /// 가상 폰(에뮬레이터)에서 실행할 때만 켜는 영상 출력 방식.
+  ///
+  /// 왜: 안드로이드 에뮬레이터의 GPU 흉내(gfxstream)는 mpv의 기본 출력(`vo=gpu`)과
+  /// 맞지 않아 소리·시간은 흐르는데 **화면만 까맣게** 나온다 (EGL_BAD_ATTRIBUTE, 2026-12-11 확인).
+  /// `mediacodec_embed`는 영상 해독기가 화면에 바로 그려서 GPU 흉내를 거치지 않는다.
+  /// 실제 폰에서는 라이브러리 기본값(`vo=gpu`)이 더 검증돼 있으므로 건드리지 않는다.
+  ///
+  /// 켜는 법: `flutter run --dart-define=LST_EMULATOR=true`
+  static const bool kUseEmulatorVideoOutput =
+      bool.fromEnvironment('LST_EMULATOR');
+
+  late final Player _player;
+
+  /// 화면의 `Video` 위젯이 영상을 그릴 때 쓰는 연결 고리.
+  late final VideoController videoController;
+
+  bool _configured = false;
+
+  /// 엔진 설정을 한 번 적용한다 (F1-3).
+  ///
+  /// media_kit 1.2.6은 안드로이드에서 이미 `hr-seek=yes`를 기본으로 켜지만,
+  /// 라이브러리 버전이 바뀌거나 아이폰에서 기본값이 다를 수 있어 **우리가 직접 다시 건다.**
+  /// - `hr-seek=yes`: 모든 이동을 정확 탐색으로 (키프레임으로 튀지 않음, D-004)
+  /// - `hr-seek-framedrop=no`: 정확 탐색 중 프레임을 건너뛰지 않아 도착 장면이 정확
+  Future<void> _ensureConfigured() async {
+    if (_configured) return;
+    final platform = _player.platform;
+    if (platform is NativePlayer) {
+      await platform.setProperty('hr-seek', 'yes');
+      await platform.setProperty('hr-seek-framedrop', 'no');
+    }
+    _configured = true;
+  }
+
+  /// 영상을 열고 바로 재생한다.
+  Future<void> open(String uri) async {
+    await _ensureConfigured();
+    await _player.open(Media(uri));
+  }
+
+  Future<void> playOrPause() => _player.playOrPause();
+
+  /// 절대 위치로 이동. media_kit은 mpv에 `seek <초> absolute`를 보내고,
+  /// 위에서 건 `hr-seek=yes` 때문에 항상 정확 탐색이 된다.
+  /// (되감기·앞으로의 "목표 위치 누적"은 F4에서 이 위에 만든다.)
+  Future<void> seekTo(Duration position) => _player.seek(position);
+
+  Stream<Duration> get positionStream => _player.stream.position;
+  Stream<Duration> get durationStream => _player.stream.duration;
+  Stream<bool> get playingStream => _player.stream.playing;
+
+  Duration get position => _player.state.position;
+  Duration get duration => _player.state.duration;
+  bool get isPlaying => _player.state.playing;
+
+  Future<void> dispose() => _player.dispose();
+}
