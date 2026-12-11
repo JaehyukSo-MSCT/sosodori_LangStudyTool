@@ -26,6 +26,8 @@
 
 ## 2. 폴더 계획
 
+> 2026-12-11 현재 만들어진 것: `main.dart`, `features/player/player_screen.dart`, `services/player_service.dart`, `common/time_format.dart`, `test/time_format_test.dart` (F1 뼈대). 나머지는 계획.
+
 ```
 lib/
   main.dart
@@ -88,3 +90,15 @@ docs/                  문서
 | 편집기 | VS Code + Flutter·Dart 확장 |
 | 프로젝트 폴더 | `C:\dev\sosodori_LangStudyTool` (띄어쓰기 없는 경로 — 빌드 도구 오류 예방) |
 | 참고 | `flutter doctor`의 Visual Studio 항목(윈도우 PC용 앱 빌드)은 이 앱에 필요 없어 무시한다 |
+| 빌드에 필요한 SDK 부품 | Android SDK Platform 36, NDK 28.2.13676358 (Flutter 요구) — Android Studio SDK Manager로 설치 |
+| 가상 폰 | `Medium_Phone_API_37.0`, 파일은 `D:\Android\avd\Medium_Phone.avd` (C 드라이브 공간 부족으로 옮김, 내부 저장 4GB) |
+
+### 4-1. 가상 폰에서 실행하기
+
+```powershell
+C:\Android\Sdk\emulator\emulator.exe -avd Medium_Phone_API_37.0 -gpu swiftshader_indirect
+flutter run -d emulator-5554 --dart-define=LST_EMULATOR=true
+```
+
+- **`--dart-define=LST_EMULATOR=true`를 꼭 붙인다.** 가상 폰의 GPU 흉내는 mpv 기본 영상 출력(`vo=gpu`)과 맞지 않아 소리·시간은 흐르는데 화면만 까맣다. 이 옵션을 주면 `PlayerService`가 `vo=mediacodec_embed`(해독기가 화면에 바로 그림)로 바꾼다. **실제 폰 빌드에는 붙이지 않는다** (기본값이 더 검증됨).
+- 빌드·실행은 대표의 PowerShell에서 한다. Claude 앱 안에서 돌리면 Gradle이 "loopback connection" 오류로 멈추고, 라이브러리 내려받기도 앱 전용 폴더에 들어가 대표 PowerShell에서 안 보인다 (그때는 `flutter pub get`을 다시).
