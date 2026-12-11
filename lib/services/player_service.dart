@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+
+import '../features/player/seek/seek_target.dart';
 
 /// 재생 엔진(media_kit → mpv)을 감싸는 **단 하나의 창구**.
 ///
@@ -9,6 +13,8 @@ import 'package:media_kit_video/media_kit_video.dart';
 class PlayerService {
   PlayerService() {
     _player = Player();
+    // 재생 위치가 들어올 때마다 "이동 목표에 도착했는지" 알려 준다 (목표 위치 누적, D-004).
+    _positionSub = _player.stream.position.listen(_seekTarget.onPosition);
     videoController = VideoController(
       _player,
       configuration: kUseEmulatorVideoOutput
@@ -28,10 +34,12 @@ class PlayerService {
   /// 실제 폰에서는 라이브러리 기본값(`vo=gpu`)이 더 검증돼 있으므로 건드리지 않는다.
   ///
   /// 켜는 법: `flutter run --dart-define=LST_EMULATOR=true`
-  static const bool kUseEmulatorVideoOutput =
-      bool.fromEnvironment('LST_EMULATOR');
+  static const bool kUseEmulatorVideoOutput = bool.fromEnvironment(
+    'LST_EMULATOR',
+  );
 
   late final Player _player;
+  late final StreamSubscription<Duration> _positionSub;
 
   /// 화면의 `Video` 위젯이 영상을 그릴 때 쓰는 연결 고리.
   late final VideoController videoController;
@@ -57,6 +65,7 @@ class PlayerService {
   /// 영상을 열고 바로 재생한다.
   Future<void> open(String uri) async {
     await _ensureConfigured();
+    _seekTarget.clear();
     await _player.open(Media(uri));
   }
 
@@ -64,8 +73,23 @@ class PlayerService {
 
   /// 절대 위치로 이동. media_kit은 mpv에 `seek <초> absolute`를 보내고,
   /// 위에서 건 `hr-seek=yes` 때문에 항상 정확 탐색이 된다.
-  /// (되감기·앞으로의 "목표 위치 누적"은 F4에서 이 위에 만든다.)
   Future<void> seekTo(Duration position) => _player.seek(position);
+
+  final SeekTarget _seekTarget = SeekTarget();
+
+  /// 되감기·앞으로 한 번 (버튼·두 번 톡톡 공통, F4).
+  ///
+  /// 현재 위치가 아니라 **마지막 목표 위치**에서 [step]만큼 더한 곳으로 정확 이동한다 (D-004).
+  /// 버튼과 두 번 톡톡이 반드시 이 한 곳을 거쳐야 둘을 섞어 눌러도 정확히 누적된다.
+  Future<void> seekStep({required Duration step, required bool forward}) {
+    final Duration target = _seekTarget.next(
+      current: _player.state.position,
+      duration: _player.state.duration,
+      step: step,
+      forward: forward,
+    );
+    return seekTo(target);
+  }
 
   Stream<Duration> get positionStream => _player.stream.position;
   Stream<Duration> get durationStream => _player.stream.duration;
@@ -75,5 +99,8 @@ class PlayerService {
   Duration get duration => _player.state.duration;
   bool get isPlaying => _player.state.playing;
 
-  Future<void> dispose() => _player.dispose();
+  Future<void> dispose() async {
+    await _positionSub.cancel();
+    await _player.dispose();
+  }
 }

@@ -26,7 +26,7 @@
 
 ## 2. 폴더 계획
 
-> 2026-12-11 현재 만들어진 것: `main.dart`, `features/player/player_screen.dart`, `services/player_service.dart`, `common/time_format.dart`, `test/time_format_test.dart` (F1 뼈대). 나머지는 계획.
+> 2026-12-11 현재 만들어진 것: `main.dart`, `features/player/player_screen.dart`, `features/player/seek/seek_target.dart`, `services/player_service.dart`, `common/time_format.dart`, `test/time_format_test.dart`, `test/seek_target_test.dart` (F1 뼈대 + F4 정확 이동). 나머지는 계획.
 
 ```
 lib/
@@ -56,6 +56,10 @@ docs/                  문서
   - 이동 버튼: `targetPosition = clamp(targetPosition ?? 현재위치, 0, 길이) ± 간격` → `seek(targetPosition)` (절대 위치 + exact).
   - 이동이 끝나 재생 위치가 목표에 닿으면 `targetPosition = null`.
 - 이렇게 하면 빠르게 여러 번 눌러도 "아직 안 바뀐 현재 위치"에 더하는 실수가 없다.
+- 구현 (2026-12-11): 계산은 `features/player/seek/seek_target.dart`의 `SeekTarget`(화면·엔진과 분리, 자동 시험 `test/seek_target_test.dart`), 호출은 `PlayerService.seekStep()` 한 곳 — 버튼과 두 번 톡톡이 모두 여기를 거친다.
+  - **도착 판정**: 재생 위치가 `목표 ~ 목표+0.3초` 안에 들어오면 도착. 앞으로 이동 중의 옛 위치는 목표보다 앞, 되감기 중의 옛 위치는 목표보다 1초 이상 뒤라서 헷갈리지 않는다.
+  - **목표 버림**: 3초 넘게 도착 소식이 없으면 목표를 버리고 현재 위치 기준으로 돌아간다 (이동 실패 대비).
+  - **끝 제한**: 끝보다 뒤로 가면 `길이 − 0.1초`에서 멈춤 (정확히 끝으로 가면 재생이 끝나 버림).
 
 ### 3-2. 구간 반복 (F7)
 - 재생 위치 알림을 받아 `위치 >= B`면 `seek(A, exact)`. 0.1초 오차 안을 목표로 하고, 부족하면 B보다 약간 앞에서 미리 이동하도록 보정.

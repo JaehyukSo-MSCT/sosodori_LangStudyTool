@@ -9,8 +9,7 @@ String formatPlayTime(Duration position, {Duration? total}) {
   final bool showHours = (total ?? position) >= const Duration(hours: 1);
 
   // 음수 위치는 의미가 없으므로 0으로 본다 (자막 싱크 계산 중 잠깐 생길 수 있음).
-  final int tenths =
-      position.isNegative ? 0 : position.inMilliseconds ~/ 100;
+  final int tenths = position.isNegative ? 0 : position.inMilliseconds ~/ 100;
 
   final int hours = tenths ~/ 36000;
   final int minutes = (tenths ~/ 600) % 60;
