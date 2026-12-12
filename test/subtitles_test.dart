@@ -198,6 +198,32 @@ void main() {
       expect(d.decode(euckr), '가');
       expect(called, isTrue);
     });
+
+    test('EUC-KR 한글을 실제로 푼다 (D-017)', () {
+      // "안녕" = BE C8 B3 E7 (EUC-KR)
+      final Uint8List bytes = Uint8List.fromList([0xBE, 0xC8, 0xB3, 0xE7]);
+      expect(const SubtitleDecoder().decode(bytes), '안녕');
+    });
+
+    test('CP949에만 있는 드문 한글(똠)도 깨지지 않는다 (D-017)', () {
+      // "똠" = 8C 63 — EUC-KR에는 없고 CP949에만 있는 글자
+      final Uint8List bytes = Uint8List.fromList([0x8C, 0x63, 0xB0, 0xA1]);
+      expect(const SubtitleDecoder().decode(bytes), '똠가');
+    });
+
+    test('EUC-KR SMI 파일을 통째로 읽는다 (F5-6)', () {
+      // 한글 부분만 EUC-KR 바이트, 나머지는 영문 태그
+      final Uint8List bytes = Uint8List.fromList([
+        ...ascii.encode('<SAMI><BODY><SYNC Start=1000><P>'),
+        0xBE, 0xC8, 0xB3, 0xE7, // 안녕
+        ...ascii.encode('<SYNC Start=2000><P>&nbsp;</BODY></SAMI>'),
+      ]);
+      final List<SubtitleTrack> tracks = const SubtitleLoader().load(
+        bytes,
+        fileName: 'a.smi',
+      );
+      expect(tracks.single.textAt(const Duration(milliseconds: 1500)), '안녕');
+    });
   });
 
   group('형식 고르기', () {

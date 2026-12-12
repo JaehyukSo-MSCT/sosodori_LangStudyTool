@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cp949_codec/cp949_codec.dart';
+
 /// 자막 파일 바이트 → 글자 (F5-6, D-005).
 ///
 /// 판별 순서 (ARCHITECTURE 3-3):
@@ -11,10 +13,10 @@ import 'dart:typed_data';
 /// 왜 이 순서: EUC-KR 한글 바이트는 UTF-8 규칙에 거의 맞지 않아서 2번에서 확실히 걸러진다.
 /// 반대로 UTF-8 파일을 EUC-KR로 먼저 읽으면 "오류 없이" 깨진 글자가 나와 버린다.
 class SubtitleDecoder {
-  const SubtitleDecoder({this.legacyKorean});
+  const SubtitleDecoder({this.legacyKorean = decodeCp949});
 
-  /// EUC-KR/CP949 바이트를 글자로 바꾸는 함수.
-  /// TODO(F5-6): 라이브러리 결정 뒤 연결 (대표 결정 대기). 없으면 UTF-8로 억지로 읽는다(깨짐 표시 �).
+  /// EUC-KR/CP949 바이트를 글자로 바꾸는 함수. 기본은 [decodeCp949] (D-017).
+  /// 시험에서 바꿔 끼울 수 있게 밖에서 넣을 수 있다. null이면 UTF-8로 억지로 읽는다(깨짐 표시 �).
   final String Function(Uint8List bytes)? legacyKorean;
 
   String decode(Uint8List bytes) {
@@ -57,3 +59,10 @@ class SubtitleDecoder {
     return String.fromCharCodes(units);
   }
 }
+
+/// 오래된 한국 자막(EUC-KR/CP949) 바이트 → 글자 (D-017, `cp949_codec`).
+///
+/// CP949는 EUC-KR에 "똠"·"햏" 같은 한글 8,822자를 더한 방식이라 EUC-KR 파일도 그대로 읽힌다.
+/// 틀린 바이트가 섞여 있어도(손상된 파일) 앱이 멈추지 않게 그 자리만 �로 보여 준다.
+String decodeCp949(Uint8List bytes) =>
+    const CP949Codec(allowInvalid: true).decode(bytes);
