@@ -26,7 +26,7 @@
 
 ## 2. 폴더 계획
 
-> 2026-12-11 현재 만들어진 것: `main.dart`, `features/player/player_screen.dart`, `features/player/seek/seek_target.dart`, `services/player_service.dart`, `common/time_format.dart`, `test/time_format_test.dart`, `test/seek_target_test.dart` (F1 뼈대 + F4 정확 이동). 나머지는 계획.
+> 2026-12-11 현재 만들어진 것: `main.dart`, `features/player/player_screen.dart`, `features/player/seek/seek_target.dart`, `services/player_service.dart`, `common/time_format.dart`, `test/time_format_test.dart`, `test/seek_target_test.dart`, `features/player/subtitles/`(문장 목록·SMI·SRT/VTT 읽기·인코딩 판별), `test/subtitles_test.dart` (F1 뼈대 + F4 정확 이동 + F5 자막 읽기 일부). 나머지는 계획.
 
 ```
 lib/
