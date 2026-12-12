@@ -1,7 +1,9 @@
 // 정확 이동 "목표 위치 누적" 자동 시험 (F4-3·F4-4·F4-6, D-004).
-// 폰 없이 PC에서 `flutter test`로 돌린다. 실제 영상에서의 정확도는 TEST_CHECKLIST로 폰에서 확인.
+// 폰 없이 PC에서 `dart test`로 돌린다. 실제 영상에서의 정확도는 TEST_CHECKLIST로 폰에서 확인.
 
-import 'package:flutter_test/flutter_test.dart';
+// flutter_test 대신 package:test — Windows 스마트 앱 컨트롤이 flutter_tester.exe를 막아서
+// `dart test`로 돌린다 (D-016). 그래서 이 시험들은 Flutter 화면 부품을 쓰지 않는 순수 Dart여야 한다.
+import 'package:test/test.dart';
 
 import 'package:langstudytool/features/player/seek/seek_target.dart';
 

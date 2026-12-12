@@ -71,7 +71,7 @@
 | 3단계 · 편의 (F9 이어 보기·설정 저장) | ⬜ 시작 전 |
 | 4단계 · 아이폰 (F10) | ⬜ 시작 전 |
 
-> 체크리스트: 완료 22 / 전체 96 · 마지막 갱신: 2026-12-11 · 상세 진행 기록: [docs/PROGRESS.md](docs/PROGRESS.md)
+> 체크리스트: 완료 22 / 전체 96 · 마지막 갱신: 2026-12-12 · 상세 진행 기록: [docs/PROGRESS.md](docs/PROGRESS.md)
 
 ---
 
@@ -94,6 +94,7 @@
 | D-013 | **화면 조작 세부** | [A-B] 1번 A·2번 B·3번 해제(길게 = 판), 속도 버튼 누를 때마다 다음 속도(길게 = 목록), 속도는 앱 전체 하나, 시간 표시는 영상 길이에 맞춤, 숨겨진 버튼 자리 누름은 버튼만 보임, 짧은 진동, 강조색 노랑 | 자주 하는 동작은 한 번에, 실수로 튀지 않게, 검은 화면에서 잘 보이게 |
 | D-014 | **반복 횟수** | 3 · 5 · 10회 · 무한 중 고름, 다 돌면 이어서 재생 | 정해진 횟수만 듣고 자연스럽게 다음으로 |
 | D-015 | **배포 범위** | 내 폰에만 직접 설치 (스토어 없음), 파일 옮김 알아보기는 나중 후보로 | 심사·라이선스 걱정 없이 개인용으로 |
+| D-016 | **자동 시험** | 개발용 시험 도구 `test`를 넣고 `dart test`로 실행 (앱에는 안 들어감) | 윈도우 보안이 `flutter test`를 막아서, 보안은 그대로 두고 시험은 확실히 |
 
 ### ❓ 아직 정하지 않은 것
 
@@ -274,17 +275,28 @@
 
 ## ▶️ 실행하기
 
-> 앱 코드는 아직 없습니다. 앱 뼈대(F1-1)를 만든 뒤 이 절차를 실제와 맞게 고칩니다.
-
 필요한 프로그램: Flutter 3.50.2, Android Studio(Android SDK), JDK 25(Android Studio에 들어 있음), VS Code (설치 기록: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 4장)
+
+> 아래 명령은 **대표 PowerShell**에서 저장소 루트(`C:\dev\sosodori_LangStudyTool`)에서 실행합니다.
 
 1. **설치 점검**
    ```powershell
    flutter doctor
    ```
    (Visual Studio 항목은 윈도우 PC용 앱을 만들 때만 필요해서 무시합니다.)
-2. **폰 연결**: 폰에서 개발자 모드·USB 디버깅을 켜고 USB로 PC에 연결합니다.
-3. **앱 실행** (저장소 루트에서)
+2. **자동 시험** (폰 필요 없음, D-016)
+   ```powershell
+   dart test
+   ```
+3. **폰에서 실행**: 폰에서 개발자 모드·USB 디버깅을 켜고 USB로 PC에 연결한 뒤
    ```powershell
    flutter run
+   ```
+4. **가상 폰에서 실행** (폰이 없을 때 — 자세한 이유는 ARCHITECTURE 4-1)
+   ```powershell
+   C:\Android\Sdk\emulator\emulator.exe -avd Medium_Phone_API_37.0 -gpu swiftshader_indirect
+   ```
+   가상 폰이 켜지면 다른 PowerShell 창에서
+   ```powershell
+   flutter run -d emulator-5554 --dart-define=LST_EMULATOR=true
    ```

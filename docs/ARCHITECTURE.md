@@ -96,6 +96,7 @@ docs/                  문서
 | 참고 | `flutter doctor`의 Visual Studio 항목(윈도우 PC용 앱 빌드)은 이 앱에 필요 없어 무시한다 |
 | 빌드에 필요한 SDK 부품 | Android SDK Platform 36, NDK 28.2.13676358 (Flutter 요구) — Android Studio SDK Manager로 설치 |
 | 가상 폰 | `Medium_Phone_API_37.0`, 파일은 `D:\Android\avd\Medium_Phone.avd` (C 드라이브 공간 부족으로 옮김, 내부 저장 4GB) |
+| 자동 시험 | `dart test` (개발용 도구 `test`, D-016). `flutter test`는 스마트 앱 컨트롤에 막혀 쓰지 않는다 |
 
 ### 4-1. 가상 폰에서 실행하기
 

@@ -1,7 +1,9 @@
 // 시간 표시 규칙 자동 시험 (UIUX 1장, D-013).
-// 폰 없이 PC에서 `flutter test`로 돌린다.
+// 폰 없이 PC에서 `dart test`로 돌린다.
 
-import 'package:flutter_test/flutter_test.dart';
+// flutter_test 대신 package:test — Windows 스마트 앱 컨트롤이 flutter_tester.exe를 막아서
+// `dart test`로 돌린다 (D-016). 그래서 이 시험들은 Flutter 화면 부품을 쓰지 않는 순수 Dart여야 한다.
+import 'package:test/test.dart';
 
 import 'package:langstudytool/common/time_format.dart';
 
