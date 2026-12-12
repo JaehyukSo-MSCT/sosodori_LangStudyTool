@@ -5,9 +5,10 @@ import 'package:test/test.dart';
 import 'package:langstudytool/features/player/subtitles/sample_subtitle.dart';
 
 void main() {
-  test('시험용 자막: 한국어, 제 시간에 나오고 사라진다, 드문 한글도 그대로', () {
-    final track = loadSampleSubtitle();
-    expect(track.label, 'Korean');
+  test('시험용 자막: 한국어 먼저, 제 시간에 나오고 사라진다, 드문 한글도 그대로', () {
+    final tracks = loadSampleSubtitles();
+    expect(tracks.map((t) => t.label), ['Korean', 'English']);
+    final track = tracks.first;
     expect(track.textAt(const Duration(milliseconds: 900)), isNull);
     expect(
       track.textAt(const Duration(milliseconds: 1000)),
@@ -20,5 +21,9 @@ void main() {
     );
     expect(track.textAt(const Duration(seconds: 21)), endsWith('똠'));
     expect(track.textAt(const Duration(seconds: 50)), isNull);
+    expect(
+      tracks[1].textAt(const Duration(seconds: 2)),
+      'Test subtitle one - 1.0s',
+    );
   });
 }

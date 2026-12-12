@@ -48,18 +48,21 @@ P { margin-left:8pt; margin-right:8pt; }
 </SAMI>
 ''';
 
-/// 시험용 자막의 한국어 문장 목록.
+/// 시험용 자막의 언어별 문장 목록 (한국어 먼저).
 ///
 /// 일부러 옛 한국 방식(CP949) 바이트로 바꾼 뒤 실제 자막 읽기 길(글자 판별 → SMI 읽기)을
 /// 그대로 거치게 한다 — 폰에서도 EUC-KR 자막이 깨지지 않는지 함께 확인하려고 (F5-6).
-SubtitleTrack loadSampleSubtitle() {
+List<SubtitleTrack> loadSampleSubtitles() {
   final List<SubtitleTrack> tracks = const SubtitleLoader().load(
     cp949.encode(_kSampleSmi),
     fileName: 'sample.smi',
   );
-  // TODO(F5-7): S2-a에서 언어 고르기. 지금은 한국어(없으면 첫 번째).
-  return tracks.firstWhere(
-    (t) => t.label == 'Korean',
-    orElse: () => tracks.first,
-  );
+  // 한국어를 맨 앞에 — 처음 고른 언어가 한국어가 되게.
+  return [
+    ...tracks.where((t) => t.label == 'Korean'),
+    ...tracks.where((t) => t.label != 'Korean'),
+  ];
 }
+
+/// 자막 판에 보일 시험용 자막 파일 이름.
+const String kSampleSubtitleName = '시험용 자막 (sample.smi)';

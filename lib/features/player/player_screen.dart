@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:flutter/services.dart';
@@ -5,8 +7,9 @@ import 'package:flutter/services.dart';
 import '../../common/time_format.dart';
 import '../../services/player_service.dart';
 import 'subtitles/sample_subtitle.dart';
-import 'subtitles/subtitle_track.dart';
 import 'subtitles/subtitle_layer.dart';
+import 'subtitles/subtitle_panel.dart';
+import 'subtitles/subtitle_settings.dart';
 
 /// F1 뼈대용 시험 영상.
 ///
@@ -18,9 +21,10 @@ import 'subtitles/subtitle_layer.dart';
 const String kF1SampleVideoUrl =
     'https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4';
 
-/// S2 재생 화면 (F1 뼈대 + F4 정확 이동).
-/// 영상 + 재생/일시정지 + 0.1초 시간 표시 + 되감기·앞으로 + 이동 간격 고르기 + 두 번 톡톡.
-/// 나머지 아래 줄 버튼(A-B·속도·자막)과 버튼 숨기기는 F3·F5~F8에서 SCREENS.md S2대로 채운다.
+/// S2 재생 화면 (F1 뼈대 + F4 정확 이동 + F5·F6 자막).
+/// 영상 + 재생/일시정지 + 0.1초 시간 표시 + 되감기·앞으로 + 이동 간격 고르기 + 두 번 톡톡
+/// + 자막 표시·[CC] 켜기/끄기·자막 판(언어·글자 크기·싱크).
+/// 나머지 버튼(←·⋮·A-B·속도)과 버튼 숨기기는 F3·F5~F8에서 SCREENS.md S2대로 채운다.
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({super.key, required this.uri});
 
@@ -37,9 +41,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// TODO(F9): 앱 전체 값으로 저장해 껐다 켜도 유지.
   int _stepSeconds = 1;
 
-  /// 지금 보여 줄 자막 문장 목록.
+  /// 자막 설정: 켜짐·언어·글자 크기·싱크 (F5·F6). 값은 여기 한 곳에만 있다.
   /// TODO(F5-2·F5-3): 영상 옆 자막 자동 불러오기·파일 고르기. 그 전까지는 시험용 자막.
-  final SubtitleTrack _subtitle = loadSampleSubtitle();
+  /// TODO(F9): 싱크·언어는 영상마다, 글자 크기는 앱 전체로 저장.
+  SubtitleSettings _subtitles = const SubtitleSettings().withTracks(
+    loadSampleSubtitles(),
+  );
+
+  /// 화면 가운데 잠깐 표시 (UIUX 4장, 0.6초). 예: `자막 꺼짐`, `자막 +1.2초`.
+  String? _flash;
+  Timer? _flashTimer;
 
   @override
   void initState() {
@@ -49,6 +60,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    _flashTimer?.cancel();
     _service.dispose();
     super.dispose();
   }
@@ -62,6 +74,46 @@ class _PlayerScreenState extends State<PlayerScreen> {
       step: Duration(seconds: _stepSeconds),
       forward: forward,
     );
+  }
+
+  void _showFlash(String text) {
+    _flashTimer?.cancel();
+    setState(() => _flash = text);
+    _flashTimer = Timer(const Duration(milliseconds: 600), () {
+      if (mounted) setState(() => _flash = null);
+    });
+  }
+
+  /// 자막 값이 바뀔 때 — [CC] 버튼과 자막 판이 모두 여기로 온다.
+  /// 켜짐/꺼짐·싱크가 바뀌면 화면 가운데에 잠깐 알려 준다 (UIUX 4장).
+  void _setSubtitles(SubtitleSettings next) {
+    final SubtitleSettings before = _subtitles;
+    setState(() => _subtitles = next);
+    if (next.enabled != before.enabled) {
+      _showFlash(next.enabled ? '자막 켜짐' : '자막 꺼짐');
+    } else if (next.offset != before.offset) {
+      _showFlash('자막 ${formatSubtitleOffset(next.offset)}');
+    }
+  }
+
+  /// [CC] 한 번 = 자막 켜기/끄기 바로 (판 안 열림, F5-1).
+  void _toggleSubtitles() {
+    HapticFeedback.lightImpact();
+    _setSubtitles(_subtitles.toggled());
+  }
+
+  /// 자막 판이 열려 있는지 — 열린 동안 자막을 위로 옮긴다.
+  bool _subtitlePanelOpen = false;
+
+  Future<void> _openSubtitlePanel() async {
+    setState(() => _subtitlePanelOpen = true);
+    await showSubtitlePanel(
+      context: context,
+      settings: () => _subtitles,
+      onChanged: _setSubtitles,
+      fileName: kSampleSubtitleName,
+    );
+    if (mounted) setState(() => _subtitlePanelOpen = false);
   }
 
   Future<void> _pickStep() async {
@@ -81,6 +133,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
       body: SafeArea(
         child: Column(
           children: [
+            _TopRow(
+              title: _fileNameOf(widget.uri),
+              subtitlesOn: _subtitles.enabled,
+              onToggleSubtitles: _toggleSubtitles,
+            ),
             Expanded(
               child: Stack(
                 fit: StackFit.expand,
@@ -98,20 +155,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ),
                   // 자막: 영상 칸 맨 아래 가운데. 영상 칸 안에만 그리므로
                   // 아래쪽 조작 버튼과 겹치지 않는다 (F5-9).
-                  Positioned(
-                    left: 16,
-                    right: 16,
-                    bottom: 12,
-                    child: Center(
-                      child: SubtitleLayer(
-                        track: _subtitle,
-                        positionStream: _service.positionStream,
-                        initialPosition: _service.position,
-                        // TODO(F6): 자막 싱크 값.
+                  // 자막 판이 열린 동안에는 영상 칸 **맨 위**로 옮긴다 — 판(화면 아래 절반)이
+                  // 자막을 가리면 싱크를 맞추면서 자막을 볼 수 없어서 (가상 폰에서 확인, 2026-12-12).
+                  if (_subtitles.enabled && _subtitles.track != null)
+                    Positioned(
+                      left: 16,
+                      right: 16,
+                      top: _subtitlePanelOpen ? 12 : null,
+                      bottom: _subtitlePanelOpen ? null : 12,
+                      child: Center(
+                        child: SubtitleLayer(
+                          track: _subtitles.track!,
+                          positionStream: _service.positionStream,
+                          initialPosition: _service.position,
+                          offset: _subtitles.offset,
+                          size: _subtitles.size,
+                        ),
                       ),
                     ),
-                  ),
                   _DoubleTapZones(onSeek: _seekStep),
+                  if (_flash != null) Center(child: _Flash(text: _flash!)),
                 ],
               ),
             ),
@@ -121,14 +184,108 @@ class _PlayerScreenState extends State<PlayerScreen> {
               stepSeconds: _stepSeconds,
               onSeek: _seekStep,
             ),
+            // 세로 2줄 (SCREENS S2 세로): [자막] [간격]. 속도·A-B는 F8·F7에서 이 줄에 더한다.
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: _PillButton(
-                label: '간격 $_stepSeconds초',
-                onPressed: _pickStep,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  _PillButton(
+                    // 싱크가 0이 아니면 값을 늘 보여 준다 (F6-4): `자막 +1.2초`.
+                    label: _subtitles.offset == Duration.zero
+                        ? '자막'
+                        : '자막 ${formatSubtitleOffset(_subtitles.offset)}',
+                    onPressed: _openSubtitlePanel,
+                  ),
+                  const SizedBox(width: 12),
+                  _PillButton(label: '간격 $_stepSeconds초', onPressed: _pickStep),
+                ],
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 화면 위 줄에 보일 이름: 주소·경로의 마지막 부분 (예: `Friends.S01E01.avi`).
+String _fileNameOf(String uri) {
+  final String last = uri.split(RegExp(r'[\\/]')).last;
+  try {
+    return Uri.decodeComponent(last);
+  } on ArgumentError {
+    return last;
+  }
+}
+
+/// 위 줄: 파일 이름 · [CC 자막 켜짐] (SCREENS S2 위 줄).
+/// ←(홈)과 ⋮(자막 파일·설정)는 홈 화면(S1)·파일 고르기가 생길 때 더한다.
+class _TopRow extends StatelessWidget {
+  const _TopRow({
+    required this.title,
+    required this.subtitlesOn,
+    required this.onToggleSubtitles,
+  });
+
+  final String title;
+  final bool subtitlesOn;
+  final VoidCallback onToggleSubtitles;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color accent = Theme.of(context).colorScheme.primary;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontSize: 16),
+            ),
+          ),
+          const SizedBox(width: 8),
+          // 켜짐 = 강조색으로 채움, 꺼짐 = 테두리만 (UIUX 2장 상태 표시).
+          OutlinedButton(
+            onPressed: onToggleSubtitles,
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              backgroundColor: subtitlesOn ? accent : null,
+              foregroundColor: subtitlesOn ? Colors.black : Colors.white,
+              side: BorderSide(color: subtitlesOn ? accent : Colors.white38),
+            ),
+            child: Text(
+              subtitlesOn ? 'CC 자막 켜짐' : 'CC 자막 꺼짐',
+              style: const TextStyle(fontSize: 15),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 화면 가운데 잠깐 표시 (UIUX 4장). 손가락 입력은 막지 않는다.
+class _Flash extends StatelessWidget {
+  const _Flash({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        decoration: BoxDecoration(
+          color: Colors.black54,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          text,
+          style: const TextStyle(color: Colors.white, fontSize: 22),
         ),
       ),
     );
