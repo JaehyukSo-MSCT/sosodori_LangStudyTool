@@ -4,6 +4,9 @@ import 'package:flutter/services.dart';
 
 import '../../common/time_format.dart';
 import '../../services/player_service.dart';
+import 'subtitles/sample_subtitle.dart';
+import 'subtitles/subtitle_track.dart';
+import 'subtitles/subtitle_layer.dart';
 
 /// F1 뼈대용 시험 영상.
 ///
@@ -33,6 +36,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// 이동 간격(초). 되감기·앞으로가 같은 값을 쓴다 (D-011).
   /// TODO(F9): 앱 전체 값으로 저장해 껐다 켜도 유지.
   int _stepSeconds = 1;
+
+  /// 지금 보여 줄 자막 문장 목록.
+  /// TODO(F5-2·F5-3): 영상 옆 자막 자동 불러오기·파일 고르기. 그 전까지는 시험용 자막.
+  final SubtitleTrack _subtitle = loadSampleSubtitle();
 
   @override
   void initState() {
@@ -83,6 +90,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     // media_kit 기본 조작 버튼은 끈다. 기본 버튼에는 두 번 톡톡 10초 이동 같은
                     // 우리 규칙(D-004·D-008)과 다른 동작이 들어 있어서, 버튼은 직접 만든다.
                     controls: NoVideoControls,
+                    // media_kit이 스스로 그리는 자막은 끈다. 자막은 앱이 직접 그린다 (D-012) —
+                    // 둘 다 켜 두면 영상 안 자막(MKV)이 있을 때 자막이 두 번 겹쳐 보인다.
+                    subtitleViewConfiguration: const SubtitleViewConfiguration(
+                      visible: false,
+                    ),
+                  ),
+                  // 자막: 영상 칸 맨 아래 가운데. 영상 칸 안에만 그리므로
+                  // 아래쪽 조작 버튼과 겹치지 않는다 (F5-9).
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: 12,
+                    child: Center(
+                      child: SubtitleLayer(
+                        track: _subtitle,
+                        positionStream: _service.positionStream,
+                        initialPosition: _service.position,
+                        // TODO(F6): 자막 싱크 값.
+                      ),
+                    ),
                   ),
                   _DoubleTapZones(onSeek: _seekStep),
                 ],

@@ -26,7 +26,7 @@
 
 ## 2. 폴더 계획
 
-> 2026-12-11 현재 만들어진 것: `main.dart`, `features/player/player_screen.dart`, `features/player/seek/seek_target.dart`, `services/player_service.dart`, `common/time_format.dart`, `test/time_format_test.dart`, `test/seek_target_test.dart`, `features/player/subtitles/`(문장 목록·SMI·SRT/VTT 읽기·인코딩 판별), `test/subtitles_test.dart` (F1 뼈대 + F4 정확 이동 + F5 자막 읽기 일부). 나머지는 계획.
+> 2026-12-12 현재 만들어진 것: `main.dart`, `features/player/player_screen.dart`, `features/player/seek/seek_target.dart`, `services/player_service.dart`, `common/time_format.dart`, `test/time_format_test.dart`, `test/seek_target_test.dart`, `features/player/subtitles/`(문장 목록·SMI·SRT/VTT 읽기·인코딩 판별·화면 그리기·줄바꿈·시험용 자막), `test/subtitles_test.dart`·`sample_subtitle_test.dart`·`line_break_test.dart` (F1 뼈대 + F4 정확 이동 + F5 자막 일부). 나머지는 계획.
 
 ```
 lib/
@@ -67,6 +67,9 @@ docs/                  문서
 
 ### 3-3. 자막 (F5·F6)
 - **앱이 자막을 직접 읽고 그린다 (D-012).** mpv의 자막 표시는 끈다 — 두 벌이 겹쳐 보이지 않게.
+- **그리기** (`subtitles/subtitle_layer.dart`): 영상 칸 맨 아래 가운데, 흰 글자 + 검은 테두리(같은 글자를 선·채움 두 번), 크기 4단계(`SubtitleSize`). 손가락 입력을 받지 않아 두 번 톡톡이 그대로 된다. media_kit `Video`의 자체 자막 표시는 `SubtitleViewConfiguration(visible: false)`로 끈다.
+- **줄바꿈** (`subtitles/line_break.dart`): Flutter는 한글 낱말 가운데서도 줄을 바꾸므로, 낱말 안 글자 사이에 보이지 않는 글자 U+2060(줄 바꾸지 말라는 표시)을 끼워 띄어쓰기에서만 넘긴다.
+- **시험용 자막** (`subtitles/sample_subtitle.dart`, 임시): 직접 쓴 두 언어 SMI를 CP949 바이트로 바꿔 실제 읽기 길을 거친다. F5-2·F5-3이 생기면 지운다.
 - 흐름: 자막 파일 → **글자 인코딩 판별**(UTF-8 BOM → UTF-8 시도 → 실패 시 CP949/EUC-KR — `cp949_codec`, D-017) → **형식별 읽기**(SMI·SRT·VTT·ASS/SSA·SUB·TXT) → 자막 문장 목록 `[{시작, 끝, 글자, 언어}]` → 화면 위젯이 재생 위치에 맞는 문장을 그림.
 - **싱크** = 문장을 찾을 때 `재생 위치 − 싱크 값`으로 찾는다 (mpv `sub-delay`는 안 씀). 문장 목록 자체는 고치지 않는다.
 - **SMI 여러 언어**: 앱이 `<P Class=KRCC>`·`ENCC` 같은 클래스별로 나눠 언어 목록을 만든다.
