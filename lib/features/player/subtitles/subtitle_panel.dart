@@ -13,7 +13,8 @@ Future<void> showSubtitlePanel({
   required BuildContext context,
   required ValueGetter<SubtitleSettings> settings,
   required ValueChanged<SubtitleSettings> onChanged,
-  required String fileName,
+  required ValueGetter<String?> fileName,
+  required Future<void> Function() onPickFile,
 }) {
   final double maxHeight = MediaQuery.sizeOf(context).height / 2;
   return showModalBottomSheet<void>(
@@ -31,10 +32,17 @@ Future<void> showSubtitlePanel({
           setSheetState(() {});
         }
 
+        // 파일 고르기 창을 닫고 돌아오면 판을 새 파일 이름·언어로 다시 그린다.
+        Future<void> pickFile() async {
+          await onPickFile();
+          if (context.mounted) setSheetState(() {});
+        }
+
         return _SubtitlePanel(
           settings: settings(),
-          fileName: fileName,
+          fileName: fileName(),
           onChanged: change,
+          onPickFile: pickFile,
         );
       },
     ),
@@ -46,11 +54,15 @@ class _SubtitlePanel extends StatelessWidget {
     required this.settings,
     required this.fileName,
     required this.onChanged,
+    required this.onPickFile,
   });
 
   final SubtitleSettings settings;
-  final String fileName;
+
+  /// 지금 자막 파일 이름. 자막이 없으면 null.
+  final String? fileName;
   final ValueChanged<SubtitleSettings> onChanged;
+  final VoidCallback onPickFile;
 
   @override
   Widget build(BuildContext context) {
@@ -91,14 +103,18 @@ class _SubtitlePanel extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      fileName,
+                      fileName ?? '없음',
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: Colors.white70),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  // TODO(F5-3): 자막 파일 고르기 — 파일 선택 방법(라이브러리)을 정한 뒤 켠다.
-                  const _ChoiceButton(label: '바꾸기', selected: false),
+                  // 폰 파일 고르기 창 (F5-3, D-018). 자막이 없으면 [고르기], 있으면 [바꾸기].
+                  _ChoiceButton(
+                    label: fileName == null ? '고르기' : '바꾸기',
+                    selected: false,
+                    onPressed: onPickFile,
+                  ),
                 ],
               ),
             ),

@@ -4,31 +4,51 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:flutter/services.dart';
 
+import '../../common/saved_settings.dart';
 import '../../common/time_format.dart';
+import '../../services/file_service.dart';
 import '../../services/player_service.dart';
+import '../../services/settings_store.dart';
 import 'subtitles/sample_subtitle.dart';
 import 'subtitles/subtitle_layer.dart';
+import 'subtitles/subtitle_loader.dart';
 import 'subtitles/subtitle_panel.dart';
 import 'subtitles/subtitle_settings.dart';
+import 'subtitles/subtitle_track.dart';
 
-/// F1 뼈대용 시험 영상.
+/// 개발용 시험 영상 (홈의 "개발용: 시험 영상" 버튼, 디버그 빌드에서만 보임).
 ///
-/// 영상 열기(F2)가 생기기 전까지 쓰는 **임시** 주소다. 저작권 문제가 없는
+/// 가상 폰에는 영상 파일이 없어서 둔다. 저작권 문제가 없는
 /// 공개 영상(Sintel 예고편 52초, Blender Foundation, CC BY 3.0)을 인터넷에서 바로 재생한다.
 /// 영상 파일을 저장소에 넣지 않기 위해 주소로 연다 (CLAUDE.md 4장).
 /// 처음 쓴 구글 예제 주소는 2026-12 기준 403(접근 거부)이라 Blender 공식 주소로 바꿨다.
-/// F2에서 폰 저장소의 영상을 고르게 되면 이 상수는 지운다.
-const String kF1SampleVideoUrl =
+const String kSampleVideoUrl =
     'https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4';
 
-/// S2 재생 화면 (F1 뼈대 + F4 정확 이동 + F5·F6 자막).
+/// S2 재생 화면 (F1 뼈대 + F2 영상 열기 + F4 정확 이동 + F5·F6 자막 + F9 값 저장).
 /// 영상 + 재생/일시정지 + 0.1초 시간 표시 + 되감기·앞으로 + 이동 간격 고르기 + 두 번 톡톡
-/// + 자막 표시·[CC] 켜기/끄기·자막 판(언어·글자 크기·싱크).
+/// + 자막 표시·[CC] 켜기/끄기·자막 판(파일·언어·글자 크기·싱크).
 /// 나머지 버튼(←·⋮·A-B·속도)과 버튼 숨기기는 F3·F5~F8에서 SCREENS.md S2대로 채운다.
 class PlayerScreen extends StatefulWidget {
-  const PlayerScreen({super.key, required this.uri});
+  const PlayerScreen({
+    super.key,
+    required this.uri,
+    required this.title,
+    required this.store,
+    this.useSampleSubtitle = false,
+  });
 
+  /// 영상 주소. 파일 고르기 창이 준 `content://…` (또는 개발용 인터넷 주소).
+  /// 영상마다 저장하는 값의 이름표로도 쓴다.
   final String uri;
+
+  /// 위 줄에 보일 파일 이름.
+  final String title;
+
+  final SettingsStore store;
+
+  /// 개발용 시험 영상일 때만 true — 시험용 자막(sample.smi)을 붙인다.
+  final bool useSampleSubtitle;
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -37,16 +57,19 @@ class PlayerScreen extends StatefulWidget {
 class _PlayerScreenState extends State<PlayerScreen> {
   final PlayerService _service = PlayerService();
 
-  /// 이동 간격(초). 되감기·앞으로가 같은 값을 쓴다 (D-011).
-  /// TODO(F9): 앱 전체 값으로 저장해 껐다 켜도 유지.
-  int _stepSeconds = 1;
+  static const FileService _files = FileService();
+
+  /// 이동 간격(초). 되감기·앞으로가 같은 값을 쓴다 (D-011). 앱 전체 값으로 저장 (F9-3).
+  late int _stepSeconds;
 
   /// 자막 설정: 켜짐·언어·글자 크기·싱크 (F5·F6). 값은 여기 한 곳에만 있다.
-  /// TODO(F5-2·F5-3): 영상 옆 자막 자동 불러오기·파일 고르기. 그 전까지는 시험용 자막.
-  /// TODO(F9): 싱크·언어는 영상마다, 글자 크기는 앱 전체로 저장.
-  SubtitleSettings _subtitles = const SubtitleSettings().withTracks(
-    loadSampleSubtitles(),
-  );
+  /// 글자 크기는 앱 전체, 나머지는 영상마다 저장한다 (F9-2·F9-3, D-019).
+  late SubtitleSettings _subtitles;
+
+  /// 지금 자막 파일의 이름·주소. 자막이 없으면 null.
+  /// TODO(F5-2): 영상 옆 같은 이름 자막 자동 불러오기.
+  String? _subtitleName;
+  String? _subtitleUri;
 
   /// 화면 가운데 잠깐 표시 (UIUX 4장, 0.6초). 예: `자막 꺼짐`, `자막 +1.2초`.
   String? _flash;
@@ -55,7 +78,116 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
+    // 저장된 값으로 시작한다. 처음 여는 영상이면 영상마다 값은 처음값 (D-019).
+    final AppPrefs app = widget.store.app;
+    final VideoPrefs video = widget.store.video(widget.uri);
+    _stepSeconds = app.stepSeconds;
+    _subtitles = SubtitleSettings(
+      enabled: video.subtitlesEnabled,
+      size: app.subtitleSize,
+    ).withOffset(video.offset);
+    if (widget.useSampleSubtitle) {
+      _subtitleName = kSampleSubtitleName;
+      _subtitles = _subtitles
+          .withTracks(loadSampleSubtitles())
+          .withTrackIndex(video.trackIndex);
+    } else if (video.subtitleUri != null) {
+      _restoreSubtitle(video);
+    }
     _service.open(widget.uri);
+  }
+
+  /// 전에 이 영상에 골라 둔 자막 파일을 다시 읽는다 (F9-2).
+  /// 파일이 지워졌거나 옮겨졌으면 자막 없이 재생하고 알려 준다.
+  Future<void> _restoreSubtitle(VideoPrefs video) async {
+    final List<SubtitleTrack>? tracks = await _readSubtitle(
+      video.subtitleUri!,
+      video.subtitleName,
+    );
+    if (!mounted) return;
+    if (tracks == null) {
+      _tell('저장해 둔 자막 파일(${video.subtitleName ?? ''})을 열 수 없습니다');
+      return;
+    }
+    setState(() {
+      _subtitleUri = video.subtitleUri;
+      _subtitleName = video.subtitleName;
+      _subtitles = _subtitles
+          .withTracks(tracks)
+          .withTrackIndex(video.trackIndex);
+    });
+  }
+
+  /// 자막 파일을 읽어 문장 목록으로. 못 읽거나 문장이 하나도 없으면 null.
+  Future<List<SubtitleTrack>?> _readSubtitle(String uri, String? name) async {
+    try {
+      final Uint8List bytes = await _files.readBytes(uri);
+      final List<SubtitleTrack> tracks = const SubtitleLoader().load(
+        bytes,
+        fileName: name ?? '',
+      );
+      return tracks.isEmpty ? null : tracks;
+    } on Exception {
+      return null;
+    }
+  }
+
+  /// 자막 판 [고르기]/[바꾸기] (F5-3).
+  Future<void> _pickSubtitleFile() async {
+    final PickedFile? picked;
+    try {
+      picked = await _files.pickSubtitle();
+    } on PlatformException catch (e) {
+      _tell(e.message ?? '파일 고르기 창을 열 수 없습니다');
+      return;
+    } on UnsupportedError catch (e) {
+      _tell('${e.message}');
+      return;
+    }
+    if (picked == null) return; // 그냥 닫음
+    final List<SubtitleTrack>? tracks = await _readSubtitle(
+      picked.uri,
+      picked.name,
+    );
+    if (!mounted) return;
+    if (tracks == null) {
+      _tell('자막으로 읽을 수 없는 파일입니다 (${picked.name})');
+      return;
+    }
+    setState(() {
+      _subtitleUri = picked!.uri;
+      _subtitleName = picked.name;
+      // 새 파일은 첫 번째 언어부터. 자막이 꺼져 있었으면 켠다 — 보려고 고른 것이라서.
+      _subtitles = _subtitles.withTracks(tracks).withEnabled(true);
+    });
+    _saveVideoPrefs();
+  }
+
+  void _tell(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// 영상마다 값 저장 (F9-2). 값이 바뀔 때마다 바로 저장해서, 앱이 갑자기 꺼져도 남는다.
+  void _saveVideoPrefs() {
+    // 개발용 시험 영상은 시험용 자막이 늘 붙으므로 자막 파일 주소는 남기지 않는다.
+    widget.store.saveVideo(
+      widget.uri,
+      VideoPrefs(
+        subtitlesEnabled: _subtitles.enabled,
+        trackIndex: _subtitles.trackIndex,
+        offset: _subtitles.offset,
+        subtitleUri: _subtitleUri,
+        subtitleName: _subtitleUri == null ? null : _subtitleName,
+      ),
+    );
+  }
+
+  /// 앱 전체 값 저장 (F9-3).
+  void _saveAppPrefs() {
+    widget.store.saveApp(
+      AppPrefs(stepSeconds: _stepSeconds, subtitleSize: _subtitles.size),
+    );
   }
 
   @override
@@ -94,6 +226,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     } else if (next.offset != before.offset) {
       _showFlash('자막 ${formatSubtitleOffset(next.offset)}');
     }
+    if (next.size != before.size) _saveAppPrefs();
+    _saveVideoPrefs();
   }
 
   /// [CC] 한 번 = 자막 켜기/끄기 바로 (판 안 열림, F5-1).
@@ -111,7 +245,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       context: context,
       settings: () => _subtitles,
       onChanged: _setSubtitles,
-      fileName: kSampleSubtitleName,
+      fileName: () => _subtitleName,
+      onPickFile: _pickSubtitleFile,
     );
     if (mounted) setState(() => _subtitlePanelOpen = false);
   }
@@ -122,7 +257,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
       backgroundColor: const Color(0xFF202020),
       builder: (context) => _StepPicker(current: _stepSeconds),
     );
-    if (picked != null) setState(() => _stepSeconds = picked);
+    if (picked != null) {
+      setState(() => _stepSeconds = picked);
+      _saveAppPrefs();
+    }
   }
 
   @override
@@ -134,7 +272,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         child: Column(
           children: [
             _TopRow(
-              title: _fileNameOf(widget.uri),
+              title: widget.title,
               subtitlesOn: _subtitles.enabled,
               onToggleSubtitles: _toggleSubtitles,
             ),
@@ -209,18 +347,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 }
 
-/// 화면 위 줄에 보일 이름: 주소·경로의 마지막 부분 (예: `Friends.S01E01.avi`).
-String _fileNameOf(String uri) {
-  final String last = uri.split(RegExp(r'[\\/]')).last;
-  try {
-    return Uri.decodeComponent(last);
-  } on ArgumentError {
-    return last;
-  }
-}
-
 /// 위 줄: 파일 이름 · [CC 자막 켜짐] (SCREENS S2 위 줄).
-/// ←(홈)과 ⋮(자막 파일·설정)는 홈 화면(S1)·파일 고르기가 생길 때 더한다.
+/// ←(홈)과 ⋮(자막 파일·설정)는 아직 없다 — 지금은 폰의 뒤로 가기로 홈에 돌아간다.
 class _TopRow extends StatelessWidget {
   const _TopRow({
     required this.title,
