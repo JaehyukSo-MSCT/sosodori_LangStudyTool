@@ -1,7 +1,7 @@
 # 앱 구조 (개발자 인수인계용)
 
 > 앱이 어떤 부품으로 이루어져 있는지 적습니다. 지금은 **계획**이고, 코드를 만들면 실제와 같게 고칩니다.
-> 마지막 갱신: 2026-12-08 (계획 작성)
+> 마지막 갱신: 2026-12-14 (파일 고르기·저장 추가)
 
 ---
 
@@ -26,7 +26,7 @@
 
 ## 2. 폴더 계획
 
-> 2026-12-12 현재 만들어진 것: `main.dart`, `features/player/player_screen.dart`, `features/player/seek/seek_target.dart`, `services/player_service.dart`, `common/time_format.dart`, `test/time_format_test.dart`, `test/seek_target_test.dart`, `features/player/subtitles/`(문장 목록·SMI·SRT/VTT·ASS/SSA·SUB/TXT 읽기·인코딩 판별·화면 그리기·줄바꿈·자막 설정·자막 판·시험용 자막), `test/subtitles_test.dart`·`subtitle_formats_test.dart`·`subtitle_settings_test.dart`·`sample_subtitle_test.dart`·`line_break_test.dart` (F1 뼈대 + F4 정확 이동 + F5·F6 자막 대부분). 나머지는 계획.
+> 2026-12-14 현재 만들어진 것: `main.dart`, `features/home/home_screen.dart`(S1, 영상 열기만), `services/file_service.dart`·`services/settings_store.dart`·`common/saved_settings.dart`(파일 고르기·저장), `test/saved_settings_test.dart`, `features/player/player_screen.dart`, `features/player/seek/seek_target.dart`, `services/player_service.dart`, `common/time_format.dart`, `test/time_format_test.dart`, `test/seek_target_test.dart`, `features/player/subtitles/`(문장 목록·SMI·SRT/VTT·ASS/SSA·SUB/TXT 읽기·인코딩 판별·화면 그리기·줄바꿈·자막 설정·자막 판·시험용 자막), `test/subtitles_test.dart`·`subtitle_formats_test.dart`·`subtitle_settings_test.dart`·`sample_subtitle_test.dart`·`line_break_test.dart` (F1 뼈대 + F4 정확 이동 + F5·F6 자막 대부분). 나머지는 계획.
 
 ```
 lib/
@@ -42,7 +42,8 @@ lib/
     settings/          S3 설정
   services/
     player_service.dart     media_kit 감싸기
-    storage_service.dart    기기 안 저장
+    file_service.dart       파일 고르기 (안드로이드 기본 창)
+    settings_store.dart     기기 안 저장
   common/              시간 표시(0.1초) 등 공통 부품
 test/                  자동 시험 (시간 계산·누적 이동·A-B 검사)
 docs/                  문서
@@ -72,7 +73,7 @@ docs/                  문서
 - **형식 고르기** (`subtitles/subtitle_loader.dart`): 확장자가 아니라 내용으로 — SMI(`<SYNC`) → ASS/SSA(`[Events]`·`Dialogue:`) → SRT/VTT(`-->`) → SUB/TXT(MicroDVD `{장면}{장면}`·SubViewer·TMPlayer). 분명한 표시가 있는 형식부터 봐서, ASS 글자 안에 `-->`가 있어도 ASS로 읽힌다. MicroDVD는 장면 번호라 초당 장면 수(fps)가 필요 — 파일에 적혀 있으면 그 값, 없으면 23.976 (TODO: 영상의 실제 값을 넘기기).
 - **자막 설정** (`subtitles/subtitle_settings.dart`, 순수 Dart): 켜짐·언어·글자 크기·싱크를 한 묶음(불변 값)으로. 재생 화면이 이 값 하나만 갖고, [CC]·자막 판은 새 값을 만들어 넘긴다. 싱크는 늘 0.1초 단위·±10분 안.
 - **자막 판** (`subtitles/subtitle_panel.dart`): S2-a. 판은 값을 갖지 않고 재생 화면의 값을 읽어 그린다. 판이 열린 동안 재생 화면은 자막을 영상 칸 맨 위로 옮긴다 (판에 가리지 않게).
-- **시험용 자막** (`subtitles/sample_subtitle.dart`, 임시): 직접 쓴 두 언어 SMI를 CP949 바이트로 바꿔 실제 읽기 길을 거친다. F5-2·F5-3이 생기면 지운다.
+- **시험용 자막** (`subtitles/sample_subtitle.dart`, 개발용): 직접 쓴 두 언어 SMI를 CP949 바이트로 바꿔 실제 읽기 길을 거친다. 개발용 시험 영상에만 붙는다.
 - 흐름: 자막 파일 → **글자 인코딩 판별**(UTF-8 BOM → UTF-8 시도 → 실패 시 CP949/EUC-KR — `cp949_codec`, D-017) → **형식별 읽기**(SMI·SRT·VTT·ASS/SSA·SUB·TXT) → 자막 문장 목록 `[{시작, 끝, 글자, 언어}]` → 화면 위젯이 재생 위치에 맞는 문장을 그림.
 - **싱크** = 문장을 찾을 때 `재생 위치 − 싱크 값`으로 찾는다 (mpv `sub-delay`는 안 씀). 문장 목록 자체는 고치지 않는다.
 - **SMI 여러 언어**: 앱이 `<P Class=KRCC>`·`ENCC` 같은 클래스별로 나눠 언어 목록을 만든다.
@@ -83,8 +84,19 @@ docs/                  문서
 ### 3-4. 속도 (F8)
 - `rate` 1.0/1.5/2.0/2.5/3.0. 음높이 보정(mpv `audio-pitch-correction`, 기본 켜짐) 확인.
 
-### 3-5. 저장 (F9)
-- 기기 안 작은 DB 또는 키-값 저장. 영상 구분 키 = 파일 경로(+ 크기). F9-5는 나중.
+### 3-5. 저장 (F9, D-019)
+- `services/settings_store.dart`: `shared_preferences`의 "미리 읽어 두기"(`SharedPreferencesWithCache`) 방식. `main()`에서 앱이 뜨기 전에 한 번 모두 읽고, 화면에 넘긴다 — 재생 화면이 처음값으로 깜빡이지 않게.
+- 저장 칸: `app` = 앱 전체 값(이동 간격·자막 글자 크기), `video:<영상 주소>` = 영상마다 값(자막 켜짐·언어 번호·싱크·자막 파일 주소/이름). 값은 JSON.
+- 값 모양과 JSON 읽기·쓰기는 `common/saved_settings.dart`(순수 Dart, `test/saved_settings_test.dart`). 읽을 때 망가진 칸은 그 칸만 처음값으로.
+- 재생 화면은 값이 바뀔 때마다 바로 저장한다 (저장 버튼 없음, 앱이 갑자기 꺼져도 남게).
+- 영상 구분 키 = 파일 고르기 창이 준 `content://` 주소. 파일을 옮기면 다른 영상으로 본다 (알아보기는 나중, D-015).
+- 아직: 마지막 위치(F9-1·F9-5), 최근 목록(F2-3).
+
+### 3-6. 파일 고르기 (F2-1·F5-3, D-018)
+- 안드로이드: `MainActivity.kt`가 채널 `langstudytool/files`로 세 가지를 제공 — `pickVideo`(영상 형식만 보이게), `pickSubtitle`(모든 파일), `readBytes`(자막 내용 읽기, 20MB까지, 따로 일하는 줄에서).
+- 고른 파일은 복사하지 않고 `content://` 주소를 돌려준다. media_kit이 이 주소를 직접 연다. 고를 때 "계속 읽기 권한"(`takePersistableUriPermission`)을 받아 앱을 껐다 켜도 저장해 둔 자막 파일을 다시 읽는다.
+- 화면 쪽 창구: `services/file_service.dart` (`FileService`). 아이폰은 아직 없음 — 부르면 "안드로이드에서만" 오류.
+- 홈(`features/home/home_screen.dart`, S1)은 지금 [+ 영상 열기]만. 디버그 빌드에는 개발용 인터넷 시험 영상 버튼이 있다 (가상 폰에 영상이 없어서).
 
 ## 4. 개발 환경
 
