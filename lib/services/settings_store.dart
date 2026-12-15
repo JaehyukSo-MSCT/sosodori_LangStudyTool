@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../common/recent_videos.dart';
 import '../common/saved_settings.dart';
+import '../features/player/subtitles/same_name_subtitle.dart';
 
 /// 껐다 켜도 남는 값을 폰에 저장하는 **단 하나의 창구** (F9, D-019).
 ///
@@ -16,6 +17,7 @@ import '../common/saved_settings.dart';
 /// - `app` → [AppPrefs] JSON
 /// - `video:<영상 주소>` → [VideoPrefs] JSON. 영상 주소는 파일 고르기 창이 준 `content://…`.
 /// - `recent` → [RecentVideo] 목록 JSON (최근 본 영상 + 마지막 위치)
+/// - `subtitleFolders` → 같은 이름 자막을 찾을 허락 폴더 주소 목록 (F5-2, D-020)
 class SettingsStore {
   SettingsStore._(this._prefs);
 
@@ -24,6 +26,7 @@ class SettingsStore {
   static const String _appKey = 'app';
   static const String _videoPrefix = 'video:';
   static const String _recentKey = 'recent';
+  static const String _foldersKey = 'subtitleFolders';
 
   static Future<SettingsStore> open() async {
     final SharedPreferencesWithCache prefs =
@@ -85,6 +88,15 @@ class SettingsStore {
   /// 같은 영상을 다시 열면 자막·싱크가 돌아오도록.
   Future<void> removeRecent(String uri) =>
       _saveRecent(RecentVideos.removed(recent, uri));
+
+  /// 같은 이름 자막을 찾을 허락 폴더들 (F5-2, D-020).
+  List<String> get subtitleFolders =>
+      subtitleFoldersFromJson(_read(_foldersKey));
+
+  Future<void> addSubtitleFolder(String folderUri) => _prefs.setString(
+    _foldersKey,
+    jsonEncode(withSubtitleFolder(subtitleFolders, folderUri)),
+  );
 
   Object? _read(String key) {
     final String? text = _prefs.getString(key);

@@ -16,6 +16,7 @@ import 'loop/ab_loop.dart';
 import 'loop/loop_panel.dart';
 import 'open_failure.dart';
 import 'subtitles/sample_subtitle.dart';
+import 'subtitles/same_name_subtitle.dart';
 import 'subtitles/subtitle_layer.dart';
 import 'subtitles/subtitle_loader.dart';
 import 'subtitles/subtitle_panel.dart';
@@ -105,6 +106,10 @@ class _PlayerScreenState extends State<PlayerScreen>
           .withTrackIndex(video.trackIndex);
     } else if (video.subtitleUri != null) {
       _restoreSubtitle(video);
+    } else {
+      // 저장된 자막이 없으면 같은 이름 자막을 찾아본다 (F5-2). 첫 화면이 그려진 뒤에 —
+      // 안내 띄우기(스낵바)는 화면이 다 만들어진 다음에만 할 수 있다.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _autoFindSubtitle());
     }
     // 이어 보기 (F9-1): 전에 본 영상이면 마지막 위치부터. 다 봤으면 처음부터.
     final Duration resumeFrom =
@@ -303,6 +308,96 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  /// 같은 이름 자막 자동 (F5-2, D-020): 저장된 자막이 없는 영상을 열 때, 허락받은 폴더에서
+  /// 영상과 이름이 같은 자막을 찾아 붙인다. 찾으면 영상마다 저장되어 다음부터는 바로 붙는다.
+  /// 허락받은 폴더가 하나도 없으면, 앱을 켤 때마다 한 번만 [폴더 허락]을 권한다.
+  Future<void> _autoFindSubtitle() async {
+    final List<String> folders = widget.store.subtitleFolders;
+    if (folders.isEmpty) {
+      if (!_offeredFolder) {
+        _offeredFolder = true;
+        _offerFolder();
+      }
+      return;
+    }
+    await _findSameNameSubtitle(folders, quiet: true);
+  }
+
+  /// 앱이 켜져 있는 동안 [폴더 허락] 권하기를 했는지 — 영상마다 묻지 않게.
+  static bool _offeredFolder = false;
+
+  void _offerFolder() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('영상 폴더를 한 번 허락하면 같은 이름 자막이 저절로 붙습니다'),
+          duration: const Duration(seconds: 6),
+          action: SnackBarAction(
+            label: '폴더 허락',
+            onPressed: _grantFolderAndFind,
+          ),
+        ),
+      );
+  }
+
+  /// [폴더 허락]: 폴더 고르기 창 → 허락 저장 → 같은 이름 자막 찾기.
+  Future<void> _grantFolderAndFind() async {
+    final PickedFile? folder;
+    try {
+      folder = await _files.pickFolder(near: widget.uri);
+    } on PlatformException catch (e) {
+      _tell(e.message ?? '폴더 고르기 창을 열 수 없습니다');
+      return;
+    } on UnsupportedError catch (e) {
+      _tell('${e.message}');
+      return;
+    }
+    if (folder == null) return; // 그냥 닫음
+    await widget.store.addSubtitleFolder(folder.uri);
+    await _findSameNameSubtitle(widget.store.subtitleFolders, quiet: false);
+  }
+
+  /// 허락 폴더들에서 같은 이름 자막을 찾아 붙인다. [quiet]면 못 찾아도 말하지 않는다
+  /// (영상을 열 때마다 "없습니다"가 뜨면 성가시니까).
+  Future<void> _findSameNameSubtitle(
+    List<String> folders, {
+    required bool quiet,
+  }) async {
+    final List<PickedFile> files;
+    try {
+      files = await _files.listSubtitleFiles(folders);
+    } on Object {
+      return;
+    }
+    if (!mounted || _subtitleUri != null) return; // 그사이 직접 골랐으면 그대로
+    final int? best = bestSameNameSubtitle(widget.title, [
+      for (final PickedFile f in files) f.name,
+    ]);
+    if (best == null) {
+      if (!quiet) _tell('이 폴더에 같은 이름 자막이 없습니다 (${widget.title})');
+      return;
+    }
+    final PickedFile found = files[best];
+    final List<SubtitleTrack>? tracks = await _readSubtitle(
+      found.uri,
+      found.name,
+    );
+    if (!mounted || _subtitleUri != null) return;
+    if (tracks == null) {
+      if (!quiet) _tell('자막으로 읽을 수 없는 파일입니다 (${found.name})');
+      return;
+    }
+    setState(() {
+      _subtitleUri = found.uri;
+      _subtitleName = found.name;
+      _subtitles = _subtitles.withTracks(tracks).withEnabled(true);
+    });
+    _saveVideoPrefs();
+    _tell('같은 이름 자막을 불러왔습니다: ${found.name}');
+  }
+
   /// 자막 판 [고르기]/[바꾸기] (F5-3).
   Future<void> _pickSubtitleFile() async {
     final PickedFile? picked;
@@ -436,6 +531,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         onChanged: _setSubtitles,
         fileName: () => _subtitleName,
         onPickFile: _pickSubtitleFile,
+        onFindInFolder: _grantFolderAndFind,
       ),
     );
     if (mounted) setState(() => _subtitlePanelOpen = false);

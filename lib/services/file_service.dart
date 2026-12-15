@@ -60,6 +60,31 @@ class FileService {
     return [for (final String u in uris) byUri[u] ?? true];
   }
 
+  /// 폴더 한 번 허락 (F5-2, D-020). 고른 폴더의 주소·이름, 그냥 닫으면 null.
+  /// [near]: 지금 영상 주소 — 알 수 있으면 그 영상이 든 폴더에서 창을 연다.
+  Future<PickedFile?> pickFolder({String? near}) async {
+    _checkPlatform();
+    final Map<Object?, Object?>? m = await _channel
+        .invokeMethod<Map<Object?, Object?>>('pickFolder', {'near': near});
+    if (m == null) return null;
+    return PickedFile(uri: m['uri']! as String, name: m['name']! as String);
+  }
+
+  /// 허락받은 폴더들(하위 폴더 포함) 안의 자막 파일들. 권한이 풀린 폴더는 건너뛴다.
+  Future<List<PickedFile>> listSubtitleFiles(List<String> folders) async {
+    if (folders.isEmpty) return const [];
+    _checkPlatform();
+    final List<Object?>? list = await _channel.invokeListMethod<Object?>(
+      'listSubtitleFiles',
+      {'trees': folders},
+    );
+    return [
+      for (final Object? e in list ?? const [])
+        if (e is Map)
+          PickedFile(uri: e['uri']! as String, name: e['name']! as String),
+    ];
+  }
+
   Future<PickedFile?> _pick(String method) async {
     _checkPlatform();
     final Map<Object?, Object?>? m = await _channel

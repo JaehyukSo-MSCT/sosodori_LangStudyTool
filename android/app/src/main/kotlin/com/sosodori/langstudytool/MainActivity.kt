@@ -3,6 +3,7 @@ package com.sosodori.langstudytool
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -23,6 +24,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val channelName = "langstudytool/files"
     private val pickRequestCode = 4101
+    private val folderRequestCode = 4102
 
     /** 지금 고르는 중인 요청의 답장 자리. 동시에 두 창은 열지 않는다. */
     private var pendingResult: MethodChannel.Result? = null
@@ -48,6 +50,8 @@ class MainActivity : FlutterActivity() {
             "pickSubtitle" -> openPicker(result, null)
             "readBytes" -> readBytes(call.argument<String>("uri"), result)
             "canOpenAll" -> canOpenAll(call.argument<List<String>>("uris"), result)
+            "pickFolder" -> pickFolder(call.argument<String>("near"), result)
+            "listSubtitleFiles" -> listSubtitleFiles(call.argument<List<String>>("trees"), result)
             else -> result.notImplemented()
         }
     }
@@ -78,6 +82,10 @@ class MainActivity : FlutterActivity() {
     @Deprecated("FlutterActivity는 ActivityResult API를 쓰지 않아 이 방식을 쓴다")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == folderRequestCode) {
+            onFolderPicked(resultCode, data)
+            return
+        }
         if (requestCode != pickRequestCode) return
         val result = pendingResult ?: return
         pendingResult = null
@@ -165,6 +173,141 @@ class MainActivity : FlutterActivity() {
                 }
             }
             runOnUiThread { result.success(answers) }
+        }.start()
+    }
+
+    /**
+     * 폴더 한 번 허락 (F5-2, D-020). 안드로이드 기본 "폴더 고르기" 창을 띄우고, 고른 폴더를
+     * 계속 읽을 수 있게 권한을 받아 둔다. 그 뒤로는 그 폴더 안에서 같은 이름 자막을 스스로 찾는다.
+     *
+     * 안드로이드 11부터는 저장소 맨 위 폴더와 Download 폴더 **자체**는 고를 수 없다 (안드로이드 규칙).
+     * Movies나 Download 안의 하위 폴더는 된다.
+     *
+     * [near]: 지금 영상 주소. 폴더 탐색으로 고른 영상이면 그 영상이 든 폴더에서 창을 연다.
+     */
+    private fun pickFolder(near: String?, result: MethodChannel.Result) {
+        if (pendingResult != null) {
+            result.error("busy", "이미 파일 고르기 창이 열려 있습니다", null)
+            return
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+            )
+            parentFolderOf(near)?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
+        }
+        pendingResult = result
+        try {
+            startActivityForResult(intent, folderRequestCode)
+        } catch (e: Exception) {
+            pendingResult = null
+            result.error("no_picker", "폴더 고르기 창을 열 수 없습니다", e.message)
+        }
+    }
+
+    /**
+     * 영상이 든 폴더의 주소. 폴더를 직접 탐색해 고른 영상(`…externalstorage…/document/primary:Movies/a.mp4`)만 알 수 있다.
+     * "동영상" 모아 보기에서 고른 영상(`…media…/document/video:123`)은 폴더를 알 수 없어 null.
+     */
+    private fun parentFolderOf(videoUri: String?): Uri? {
+        if (videoUri == null) return null
+        return try {
+            val uri = Uri.parse(videoUri)
+            if (uri.authority != "com.android.externalstorage.documents") return null
+            val docId = DocumentsContract.getDocumentId(uri)
+            val slash = docId.lastIndexOf('/')
+            if (slash < 0) return null
+            DocumentsContract.buildDocumentUri(uri.authority, docId.substring(0, slash))
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun onFolderPicked(resultCode: Int, data: Intent?) {
+        val result = pendingResult ?: return
+        pendingResult = null
+        val tree = data?.data
+        if (resultCode != Activity.RESULT_OK || tree == null) {
+            result.success(null)
+            return
+        }
+        try {
+            contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: SecurityException) {
+        }
+        var name: String? = null
+        try {
+            val doc = DocumentsContract.buildDocumentUriUsingTree(
+                tree,
+                DocumentsContract.getTreeDocumentId(tree),
+            )
+            contentResolver.query(
+                doc,
+                arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { c -> if (c.moveToFirst()) name = c.getString(0) }
+        } catch (_: Exception) {
+        }
+        result.success(mapOf("uri" to tree.toString(), "name" to (name ?: "폴더")))
+    }
+
+    /**
+     * 허락받은 폴더들 안의 자막 파일(이름·주소)을 모은다. 하위 폴더도 4단계까지 본다 —
+     * `Movies/드라마/시즌1/1화.mkv` 같은 정리 방식이 흔해서.
+     * 폴더가 아주 크면 오래 걸리므로 파일·폴더 5000개를 보면 멈춘다. 화면 일과 따로 돌린다.
+     * 권한이 풀린 폴더는 건너뛴다. 어떤 자막을 고를지는 Dart 쪽(same_name_subtitle.dart)이 정한다.
+     */
+    private fun listSubtitleFiles(trees: List<String>?, result: MethodChannel.Result) {
+        if (trees == null) {
+            result.error("bad_args", "폴더가 없습니다", null)
+            return
+        }
+        val extensions = setOf("smi", "srt", "ass", "ssa", "vtt", "sub", "txt")
+        Thread {
+            val found = mutableListOf<Map<String, String>>()
+            var visited = 0
+            for (treeText in trees) {
+                try {
+                    val tree = Uri.parse(treeText)
+                    // (폴더 문서 id, 깊이)
+                    val queue = ArrayDeque<Pair<String, Int>>()
+                    queue.add(DocumentsContract.getTreeDocumentId(tree) to 0)
+                    while (queue.isNotEmpty() && visited < 5000) {
+                        val (dirId, depth) = queue.removeFirst()
+                        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, dirId)
+                        contentResolver.query(
+                            children,
+                            arrayOf(
+                                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                            ),
+                            null,
+                            null,
+                            null,
+                        )?.use { c ->
+                            while (c.moveToNext() && visited < 5000) {
+                                visited++
+                                val id = c.getString(0) ?: continue
+                                val name = c.getString(1) ?: continue
+                                val mime = c.getString(2)
+                                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                                    if (depth < 4) queue.add(id to depth + 1)
+                                } else if (name.substringAfterLast('.', "").lowercase() in extensions) {
+                                    val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+                                    found.add(mapOf("uri" to uri.toString(), "name" to name))
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    // 권한이 풀렸거나 폴더가 사라짐 — 다음 폴더로
+                }
+            }
+            runOnUiThread { result.success(found) }
         }.start()
     }
 }

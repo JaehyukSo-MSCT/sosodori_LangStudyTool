@@ -15,6 +15,7 @@ Future<void> showSubtitlePanel({
   required ValueChanged<SubtitleSettings> onChanged,
   required ValueGetter<String?> fileName,
   required Future<void> Function() onPickFile,
+  required Future<void> Function() onFindInFolder,
 }) {
   final double maxHeight = MediaQuery.sizeOf(context).height / 2;
   return showModalBottomSheet<void>(
@@ -38,11 +39,18 @@ Future<void> showSubtitlePanel({
           if (context.mounted) setSheetState(() {});
         }
 
+        // 폴더를 허락하고 같은 이름 자막을 찾은 뒤에도 판을 새로 그린다 (F5-2).
+        Future<void> findInFolder() async {
+          await onFindInFolder();
+          if (context.mounted) setSheetState(() {});
+        }
+
         return _SubtitlePanel(
           settings: settings(),
           fileName: fileName(),
           onChanged: change,
           onPickFile: pickFile,
+          onFindInFolder: findInFolder,
         );
       },
     ),
@@ -55,6 +63,7 @@ class _SubtitlePanel extends StatelessWidget {
     required this.fileName,
     required this.onChanged,
     required this.onPickFile,
+    required this.onFindInFolder,
   });
 
   final SubtitleSettings settings;
@@ -63,6 +72,9 @@ class _SubtitlePanel extends StatelessWidget {
   final String? fileName;
   final ValueChanged<SubtitleSettings> onChanged;
   final VoidCallback onPickFile;
+
+  /// 폴더 한 번 허락 → 같은 이름 자막 찾기 (F5-2, D-020).
+  final VoidCallback onFindInFolder;
 
   @override
   Widget build(BuildContext context) {
@@ -118,6 +130,28 @@ class _SubtitlePanel extends StatelessWidget {
                 ],
               ),
             ),
+            // 자막이 없을 때만: 영상과 같은 이름의 자막을 폴더에서 찾기 (F5-2, D-020).
+            // 폴더를 한 번 허락하면 그 폴더 안 영상은 다음부터 저절로 자막이 붙는다.
+            if (fileName == null)
+              _Row(
+                label: '자동',
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        '같은 이름 자막을 폴더에서 찾기',
+                        style: TextStyle(color: Colors.white70),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _ChoiceButton(
+                      label: '폴더 허락',
+                      selected: false,
+                      onPressed: onFindInFolder,
+                    ),
+                  ],
+                ),
+              ),
             if (s.hasLanguageChoice)
               _Row(
                 label: '언어',
