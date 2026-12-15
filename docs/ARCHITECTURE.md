@@ -26,7 +26,7 @@
 
 ## 2. 폴더 계획
 
-> 2026-12-15 현재 만들어진 것: `main.dart`, `features/home/home_screen.dart`(S1, 영상 열기·최근 목록), `services/file_service.dart`·`services/settings_store.dart`·`common/saved_settings.dart`·`common/recent_videos.dart`(파일 고르기·저장·최근 목록·이어 보기), `test/saved_settings_test.dart`·`test/recent_videos_test.dart`, `features/player/player_screen.dart`, `features/player/seek/seek_target.dart`, `services/player_service.dart`, `common/time_format.dart`, `test/time_format_test.dart`, `test/seek_target_test.dart`, `features/player/subtitles/`(문장 목록·SMI·SRT/VTT·ASS/SSA·SUB/TXT 읽기·인코딩 판별·화면 그리기·줄바꿈·자막 설정·자막 판·시험용 자막), `test/subtitles_test.dart`·`subtitle_formats_test.dart`·`subtitle_settings_test.dart`·`sample_subtitle_test.dart`·`line_break_test.dart` (F1 뼈대 + F4 정확 이동 + F5·F6 자막 대부분). 나머지는 계획.
+> 2026-12-15 현재 만들어진 것: `main.dart`, `features/home/home_screen.dart`(S1, 영상 열기·최근 목록), `services/file_service.dart`·`services/settings_store.dart`·`common/saved_settings.dart`·`common/recent_videos.dart`(파일 고르기·저장·최근 목록·이어 보기), `common/playback_speed.dart`(속도), `test/saved_settings_test.dart`·`test/recent_videos_test.dart`·`test/playback_speed_test.dart`, `features/player/player_screen.dart`, `features/player/seek/seek_target.dart`, `services/player_service.dart`, `common/time_format.dart`, `test/time_format_test.dart`, `test/seek_target_test.dart`, `features/player/subtitles/`(문장 목록·SMI·SRT/VTT·ASS/SSA·SUB/TXT 읽기·인코딩 판별·화면 그리기·줄바꿈·자막 설정·자막 판·시험용 자막), `test/subtitles_test.dart`·`subtitle_formats_test.dart`·`subtitle_settings_test.dart`·`sample_subtitle_test.dart`·`line_break_test.dart` (F1 뼈대 + F4 정확 이동 + F5·F6 자막 대부분). 나머지는 계획.
 
 ```
 lib/
@@ -83,10 +83,13 @@ docs/                  문서
 
 ### 3-4. 속도 (F8)
 - `rate` 1.0/1.5/2.0/2.5/3.0. 음높이 보정(mpv `audio-pitch-correction`, 기본 켜짐) 확인.
+- 구현 (2026-12-15): 순서·표시(`1.5배`)·저장 값 다듬기는 `common/playback_speed.dart`(순수 Dart, `test/playback_speed_test.dart`). 엔진은 `PlayerService.setRate()` → media_kit `setRate` → mpv `speed`. `audio-pitch-correction=yes`는 `hr-seek`와 같이 엔진 시작 때 직접 건다.
+- media_kit의 `PlayerConfiguration(pitch: true)`는 켜지 않는다 — 켜면 `audio-pitch-correction`을 끄고 `scaletempo` 필터로 바꿔서, 목소리 높이 유지가 우리 손을 벗어난다.
+- 속도는 앱 전체 값(`AppPrefs.speed`, 저장 칸 `app`). 재생 화면은 열 때 **속도를 먼저 걸고** 영상을 연다 (열자마자 1배로 잠깐 나오지 않게).
 
 ### 3-5. 저장 (F9, D-019)
 - `services/settings_store.dart`: `shared_preferences`의 "미리 읽어 두기"(`SharedPreferencesWithCache`) 방식. `main()`에서 앱이 뜨기 전에 한 번 모두 읽고, 화면에 넘긴다 — 재생 화면이 처음값으로 깜빡이지 않게.
-- 저장 칸: `app` = 앱 전체 값(이동 간격·자막 글자 크기), `video:<영상 주소>` = 영상마다 값(자막 켜짐·언어 번호·싱크·자막 파일 주소/이름). 값은 JSON.
+- 저장 칸: `app` = 앱 전체 값(이동 간격·자막 글자 크기·속도), `video:<영상 주소>` = 영상마다 값(자막 켜짐·언어 번호·싱크·자막 파일 주소/이름). 값은 JSON.
 - 값 모양과 JSON 읽기·쓰기는 `common/saved_settings.dart`(순수 Dart, `test/saved_settings_test.dart`). 읽을 때 망가진 칸은 그 칸만 처음값으로.
 - 재생 화면은 값이 바뀔 때마다 바로 저장한다 (저장 버튼 없음, 앱이 갑자기 꺼져도 남게).
 - 영상 구분 키 = 파일 고르기 창이 준 `content://` 주소. 파일을 옮기면 다른 영상으로 본다 (알아보기는 나중, D-015). 단, 가상 폰에서 같은 저장소 안 이름 바꾸기·폴더 옮기기(`mv`)는 안드로이드가 주소를 따라가 그대로 열렸다 (2026-12-15).
