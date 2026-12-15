@@ -1,6 +1,6 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../common/haptics.dart';
 import 'subtitle_settings.dart';
 
 /// S2-a 자막 판 (SCREENS S2-a, UIUX 3장).
@@ -28,7 +28,7 @@ Future<void> showSubtitlePanel({
     builder: (context) => StatefulBuilder(
       builder: (context, setSheetState) {
         void change(SubtitleSettings next) {
-          HapticFeedback.lightImpact();
+          Haptics.tap();
           onChanged(next);
           setSheetState(() {});
         }

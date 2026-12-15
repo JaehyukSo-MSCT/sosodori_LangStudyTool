@@ -205,6 +205,25 @@ void main() {
       expect(const SubtitleDecoder().decode(bytes), '안녕');
     });
 
+    test('설정에서 인코딩을 고르면 자동 판별 대신 그 방식으로 (S3)', () {
+      // "안녕" EUC-KR 바이트를 UTF-8로 억지로 읽으면 깨짐(�), EUC-KR로 고르면 그대로
+      final Uint8List euckr = Uint8List.fromList([0xBE, 0xC8, 0xB3, 0xE7]);
+      expect(
+        const SubtitleDecoder(encoding: SubtitleEncoding.utf8).decode(euckr),
+        contains('�'),
+      );
+      expect(
+        const SubtitleDecoder(encoding: SubtitleEncoding.cp949).decode(euckr),
+        '안녕',
+      );
+      // 파일 맨 앞 표시(BOM)가 있으면 고른 방식보다 표시를 따른다
+      final Uint8List bom = Uint8List.fromList([0xEF, 0xBB, 0xBF, 0x41]);
+      expect(
+        const SubtitleDecoder(encoding: SubtitleEncoding.cp949).decode(bom),
+        'A',
+      );
+    });
+
     test('CP949에만 있는 드문 한글(똠)도 깨지지 않는다 (D-017)', () {
       // "똠" = 8C 63 — EUC-KR에는 없고 CP949에만 있는 글자
       final Uint8List bytes = Uint8List.fromList([0x8C, 0x63, 0xB0, 0xA1]);

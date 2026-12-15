@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:flutter/services.dart';
 
+import '../../common/haptics.dart';
 import '../../common/playback_speed.dart';
 import '../../common/recent_videos.dart';
 import '../../common/saved_settings.dart';
@@ -16,7 +17,10 @@ import 'loop/ab_loop.dart';
 import 'loop/loop_panel.dart';
 import 'open_failure.dart';
 import 'subtitles/sample_subtitle.dart';
+import '../settings/settings_screen.dart';
+import 'subtitles/embedded_subtitle.dart';
 import 'subtitles/same_name_subtitle.dart';
+import 'subtitles/subtitle_decoder.dart';
 import 'subtitles/subtitle_layer.dart';
 import 'subtitles/subtitle_loader.dart';
 import 'subtitles/subtitle_panel.dart';
@@ -78,9 +82,24 @@ class _PlayerScreenState extends State<PlayerScreen>
   late SubtitleSettings _subtitles;
 
   /// 지금 자막 파일의 이름·주소. 자막이 없으면 null.
-  /// TODO(F5-2): 영상 옆 같은 이름 자막 자동 불러오기.
+  /// 영상 안 자막을 쓰는 중이면 이름은 [_kEmbeddedName], 주소는 null.
   String? _subtitleName;
   String? _subtitleUri;
+
+  /// 영상 안 자막(MKV 등) 트랙들 — 영상이 열린 뒤에 알게 된다 (D-005·D-012).
+  List<EmbeddedSubtitle> _embedded = const [];
+
+  /// 영상 안 자막을 쓰는 중인지. 이때 `_subtitles.tracks`는 트랙 이름만 든 빈 문장 목록이다 —
+  /// 자막 판의 언어 고르기·켜짐·싱크를 파일 자막과 똑같이 쓰려고. 글자는 엔진에서 받는다.
+  bool _usingEmbedded = false;
+
+  static const String _kEmbeddedName = '영상 안 자막';
+
+  /// 화면을 열 때 읽은 영상마다 값 — 영상이 열린 뒤 자막을 정할 때 쓴다.
+  late VideoPrefs _startPrefs;
+
+  /// 자막 파일을 읽을 때 쓰는 글자 인코딩 (설정 화면 S3). 설정에서 바꾸고 돌아오면 다시 읽는다.
+  late SubtitleEncoding _encoding;
 
   /// 화면 가운데 잠깐 표시 (UIUX 4장, 0.6초). 예: `자막 꺼짐`, `자막 +1.2초`.
   String? _flash;
@@ -106,11 +125,12 @@ class _PlayerScreenState extends State<PlayerScreen>
           .withTrackIndex(video.trackIndex);
     } else if (video.subtitleUri != null) {
       _restoreSubtitle(video);
-    } else {
-      // 저장된 자막이 없으면 같은 이름 자막을 찾아본다 (F5-2). 첫 화면이 그려진 뒤에 —
-      // 안내 띄우기(스낵바)는 화면이 다 만들어진 다음에만 할 수 있다.
-      WidgetsBinding.instance.addPostFrameCallback((_) => _autoFindSubtitle());
     }
+    // 자막 파일이 없으면 영상이 열린 뒤 _chooseSubtitleAfterOpen이 정한다:
+    // 영상 안 자막(저장해 둔 것) → 같은 이름 자막 파일(F5-2) → 영상 안 자막 → [폴더 허락] 권하기.
+    // 영상 안 자막은 영상을 열어야 알 수 있어서 여기서는 못 정한다.
+    _startPrefs = video;
+    _encoding = app.subtitleEncoding;
     // 이어 보기 (F9-1): 전에 본 영상이면 마지막 위치부터. 다 봤으면 처음부터.
     final Duration resumeFrom =
         RecentVideos.find(widget.store.recent, widget.uri)?.resumePosition ??
@@ -138,7 +158,11 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _openVideo(Duration start) async {
     final OpenResult result = await _service.open(widget.uri, start: start);
-    if (result == OpenResult.opened || !mounted) return;
+    if (!mounted) return;
+    if (result == OpenResult.opened) {
+      _chooseSubtitleAfterOpen();
+      return;
+    }
     // 파일을 아직 읽을 수 있는지 한 번 더 본다 — 이유를 나누려고 (open_failure.dart).
     bool readable = true;
     try {
@@ -197,7 +221,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   /// [A-B] 한 번 = A → B(바로 반복) → 해제 (D-013).
   void _quickLoop() {
-    HapticFeedback.lightImpact();
+    Haptics.tap();
     final Duration position = _service.position;
     final Duration total = _service.duration;
     final Object result = _loop.quickPress(position, duration: total);
@@ -298,29 +322,86 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<List<SubtitleTrack>?> _readSubtitle(String uri, String? name) async {
     try {
       final Uint8List bytes = await _files.readBytes(uri);
-      final List<SubtitleTrack> tracks = const SubtitleLoader().load(
-        bytes,
-        fileName: name ?? '',
-      );
+      final List<SubtitleTrack> tracks = SubtitleLoader(
+        decoder: SubtitleDecoder(encoding: _encoding),
+      ).load(bytes, fileName: name ?? '');
       return tracks.isEmpty ? null : tracks;
     } on Exception {
       return null;
     }
   }
 
-  /// 같은 이름 자막 자동 (F5-2, D-020): 저장된 자막이 없는 영상을 열 때, 허락받은 폴더에서
-  /// 영상과 이름이 같은 자막을 찾아 붙인다. 찾으면 영상마다 저장되어 다음부터는 바로 붙는다.
-  /// 허락받은 폴더가 하나도 없으면, 앱을 켤 때마다 한 번만 [폴더 허락]을 권한다.
-  Future<void> _autoFindSubtitle() async {
-    final List<String> folders = widget.store.subtitleFolders;
-    if (folders.isEmpty) {
-      if (!_offeredFolder) {
-        _offeredFolder = true;
-        _offerFolder();
-      }
+  /// 영상이 열린 뒤 자막 정하기. 순서 (D-005 "SMI 우선" → 파일 자막이 영상 안 자막보다 먼저):
+  /// 1. 저장해 둔 자막 파일이 있으면 그것 (initState에서 이미 읽는 중) — 엔진 자막은 끈다.
+  /// 2. 저장해 둔 영상 안 자막이 있으면 그 트랙.
+  /// 3. 허락 폴더에서 같은 이름 자막 파일 (F5-2, D-020). 찾으면 영상마다 저장되어 다음부터는 1번.
+  /// 4. 영상 안 자막이 있으면 영상이 "기본"으로 정한 트랙 (없으면 첫 번째).
+  /// 5. 아무것도 없고 허락 폴더도 없으면, 앱이 켜져 있는 동안 한 번만 [폴더 허락]을 권한다.
+  Future<void> _chooseSubtitleAfterOpen() async {
+    if (widget.useSampleSubtitle) return;
+    _embedded = await _service.embeddedSubtitlesSoon();
+    if (!mounted) return;
+    setState(() {}); // ⋮ 메뉴에 "영상 안 자막"이 생긴다
+    if (_startPrefs.subtitleUri != null) {
+      await _service.selectEmbedded(null);
       return;
     }
-    await _findSameNameSubtitle(folders, quiet: true);
+    final String? savedId = _startPrefs.embeddedTrackId;
+    if (savedId != null && _embedded.any((t) => t.id == savedId)) {
+      _useEmbedded(pickEmbedded(_embedded, savedId: savedId)!, restore: true);
+      return;
+    }
+    final List<String> folders = widget.store.subtitleFolders;
+    if (folders.isNotEmpty &&
+        await _findSameNameSubtitle(folders, quiet: true)) {
+      return;
+    }
+    if (!mounted || _subtitleUri != null || _usingEmbedded) return;
+    if (_embedded.isNotEmpty) {
+      final int i = pickEmbedded(_embedded)!;
+      _useEmbedded(i, restore: false);
+      _tell('영상 안 자막을 켰습니다: ${_embedded[i].label(i)}');
+      return;
+    }
+    if (folders.isEmpty && !_offeredFolder) {
+      _offeredFolder = true;
+      _offerFolder();
+    }
+  }
+
+  /// 영상 안 자막 [index]번 트랙으로 바꾼다 (⋮ 메뉴·자동).
+  /// [restore]면 저장해 둔 켜짐·싱크를 그대로 두고, 아니면 자막을 켠다 (보려고 고른 것이라서).
+  void _useEmbedded(int index, {required bool restore}) {
+    setState(() {
+      _usingEmbedded = true;
+      _subtitleUri = null;
+      _subtitleName = _kEmbeddedName;
+      SubtitleSettings next = _subtitles
+          .withTracks([
+            for (int i = 0; i < _embedded.length; i++)
+              SubtitleTrack(label: _embedded[i].label(i), cues: const []),
+          ])
+          .withTrackIndex(index);
+      if (!restore) next = next.withEnabled(true);
+      _subtitles = next;
+    });
+    _applyEmbedded();
+    _saveVideoPrefs();
+  }
+
+  /// 엔진에 지금 영상 안 자막 트랙과 싱크를 건다.
+  void _applyEmbedded() {
+    if (!_usingEmbedded || _embedded.isEmpty) return;
+    final int i = _subtitles.trackIndex.clamp(0, _embedded.length - 1);
+    _service.selectEmbedded(_embedded[i].id);
+    _service.setSubtitleDelay(_subtitles.offset);
+  }
+
+  /// 자막 파일로 바꿀 때 — 엔진의 영상 안 자막을 끈다 (해독할 필요가 없으니).
+  void _leaveEmbedded() {
+    if (!_usingEmbedded) return;
+    _usingEmbedded = false;
+    _service.selectEmbedded(null);
   }
 
   /// 앱이 켜져 있는 동안 [폴더 허락] 권하기를 했는지 — 영상마다 묻지 않게.
@@ -359,9 +440,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     await _findSameNameSubtitle(widget.store.subtitleFolders, quiet: false);
   }
 
-  /// 허락 폴더들에서 같은 이름 자막을 찾아 붙인다. [quiet]면 못 찾아도 말하지 않는다
-  /// (영상을 열 때마다 "없습니다"가 뜨면 성가시니까).
-  Future<void> _findSameNameSubtitle(
+  /// 허락 폴더들에서 같은 이름 자막을 찾아 붙인다. 붙였으면 true.
+  /// [quiet]면 못 찾아도 말하지 않는다 (영상을 열 때마다 "없습니다"가 뜨면 성가시니까).
+  Future<bool> _findSameNameSubtitle(
     List<String> folders, {
     required bool quiet,
   }) async {
@@ -369,26 +450,27 @@ class _PlayerScreenState extends State<PlayerScreen>
     try {
       files = await _files.listSubtitleFiles(folders);
     } on Object {
-      return;
+      return false;
     }
-    if (!mounted || _subtitleUri != null) return; // 그사이 직접 골랐으면 그대로
+    if (!mounted || _subtitleUri != null) return false; // 그사이 직접 골랐으면 그대로
     final int? best = bestSameNameSubtitle(widget.title, [
       for (final PickedFile f in files) f.name,
     ]);
     if (best == null) {
       if (!quiet) _tell('이 폴더에 같은 이름 자막이 없습니다 (${widget.title})');
-      return;
+      return false;
     }
     final PickedFile found = files[best];
     final List<SubtitleTrack>? tracks = await _readSubtitle(
       found.uri,
       found.name,
     );
-    if (!mounted || _subtitleUri != null) return;
+    if (!mounted || _subtitleUri != null) return false;
     if (tracks == null) {
       if (!quiet) _tell('자막으로 읽을 수 없는 파일입니다 (${found.name})');
-      return;
+      return false;
     }
+    _leaveEmbedded();
     setState(() {
       _subtitleUri = found.uri;
       _subtitleName = found.name;
@@ -396,6 +478,73 @@ class _PlayerScreenState extends State<PlayerScreen>
     });
     _saveVideoPrefs();
     _tell('같은 이름 자막을 불러왔습니다: ${found.name}');
+    return true;
+  }
+
+  /// ⋮ 메뉴 (SCREENS S2 위 줄): [자막 파일 고르기] · 영상 안 자막 트랙들 · [설정].
+  /// 판(아래에서 올라옴)으로 연다 — 영상을 가리지 않는다 (UIUX 원칙 4).
+  /// 고른 일은 판이 닫힌 **뒤에** 한다 — 파일 고르기 창·설정 화면이 판 위에 겹치지 않게.
+  Future<void> _openMenu() async {
+    final int? currentEmbedded = _usingEmbedded ? _subtitles.trackIndex : null;
+    final VoidCallback? action = await _withPanel(
+      () => showModalBottomSheet<VoidCallback>(
+        context: context,
+        backgroundColor: const Color(0xFF202020),
+        barrierColor: Colors.black26,
+        builder: (context) => _MenuSheet(
+          embeddedLabels: [
+            for (int i = 0; i < _embedded.length; i++) _embedded[i].label(i),
+          ],
+          currentEmbedded: currentEmbedded,
+          onPickFile: _pickSubtitleFile,
+          onEmbedded: (i) {
+            _useEmbedded(i, restore: false);
+            _showFlash('영상 안 자막: ${_embedded[i].label(i)}');
+          },
+          onSettings: _openSettings,
+        ),
+      ),
+    );
+    action?.call();
+  }
+
+  /// 설정 화면 (S3). 돌아오면 바뀐 앱 전체 값을 다시 읽어 바로 쓴다.
+  Future<void> _openSettings() async {
+    await _withPanel(
+      () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => SettingsScreen(store: widget.store, fromPlayer: true),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    final AppPrefs app = widget.store.app;
+    setState(() {
+      _stepSeconds = app.stepSeconds;
+      _subtitles = _subtitles.withSize(app.subtitleSize);
+    });
+    if (app.speed != _speed) {
+      setState(() => _speed = app.speed);
+      _service.setRate(app.speed);
+    }
+    // 인코딩을 바꿨으면 지금 자막 파일을 새 인코딩으로 다시 읽는다 — 깨진 글자를 고치려고 바꾼 것이라서.
+    if (app.subtitleEncoding != _encoding) {
+      _encoding = app.subtitleEncoding;
+      final String? uri = _subtitleUri;
+      if (uri != null) {
+        final List<SubtitleTrack>? tracks = await _readSubtitle(
+          uri,
+          _subtitleName,
+        );
+        if (!mounted || tracks == null || _subtitleUri != uri) return;
+        setState(() {
+          _subtitles = _subtitles
+              .withTracks(tracks)
+              .withTrackIndex(_subtitles.trackIndex);
+        });
+        _tell('자막을 ${app.subtitleEncoding.label}(으)로 다시 읽었습니다');
+      }
+    }
   }
 
   /// 자막 판 [고르기]/[바꾸기] (F5-3).
@@ -420,6 +569,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _tell('자막으로 읽을 수 없는 파일입니다 (${picked.name})');
       return;
     }
+    _leaveEmbedded();
     setState(() {
       _subtitleUri = picked!.uri;
       _subtitleName = picked.name;
@@ -445,6 +595,9 @@ class _PlayerScreenState extends State<PlayerScreen>
         offset: _subtitles.offset,
         subtitleUri: _subtitleUri,
         subtitleName: _subtitleUri == null ? null : _subtitleName,
+        embeddedTrackId: _usingEmbedded && _embedded.isNotEmpty
+            ? _embedded[_subtitles.trackIndex.clamp(0, _embedded.length - 1)].id
+            : null,
         loop: _loop,
       ),
     );
@@ -453,7 +606,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// 앱 전체 값 저장 (F9-3).
   void _saveAppPrefs() {
     widget.store.saveApp(
-      AppPrefs(
+      // 진동·인코딩처럼 이 화면이 바꾸지 않는 값은 저장된 그대로 둔다.
+      widget.store.app.copyWith(
         stepSeconds: _stepSeconds,
         subtitleSize: _subtitles.size,
         speed: _speed,
@@ -479,8 +633,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// 되감기·앞으로 — 버튼과 두 번 톡톡이 모두 여기로 온다 (D-008: 둘은 똑같이 동작).
   void _seekStep({required bool forward}) {
     // 누름 반응: 아주 짧은 진동 — 화면을 안 봐도 눌렸는지 알게 (UIUX 2장, D-013).
-    // TODO(F9·S3): 설정에서 진동 끄기.
-    HapticFeedback.lightImpact();
+    // 설정(S3)에서 끌 수 있다 — Haptics가 확인한다.
+    Haptics.tap();
     _resumeFrom = null; // 사용자가 직접 움직였으면 그 위치를 저장해도 된다
     _service.seekStep(
       step: Duration(seconds: _stepSeconds),
@@ -490,9 +644,6 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   void _showFlash(String text) {
     _flashTimer?.cancel();
-    _controls.dispose();
-    // 가로에서 숨긴 상태 표시줄을 홈 화면에서는 다시 보이게.
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     setState(() => _flash = text);
     _flashTimer = Timer(const Duration(milliseconds: 600), () {
       if (mounted) setState(() => _flash = null);
@@ -510,12 +661,17 @@ class _PlayerScreenState extends State<PlayerScreen>
       _showFlash('자막 ${formatSubtitleOffset(next.offset)}');
     }
     if (next.size != before.size) _saveAppPrefs();
+    if (_usingEmbedded &&
+        (next.trackIndex != before.trackIndex ||
+            next.offset != before.offset)) {
+      _applyEmbedded(); // 영상 안 자막은 언어·싱크를 엔진에 건다
+    }
     _saveVideoPrefs();
   }
 
   /// [CC] 한 번 = 자막 켜기/끄기 바로 (판 안 열림, F5-1).
   void _toggleSubtitles() {
-    HapticFeedback.lightImpact();
+    Haptics.tap();
     _setSubtitles(_subtitles.toggled());
   }
 
@@ -548,7 +704,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   /// [속도] 한 번 = 다음 속도, 3배 다음은 1배 (F8-1, D-013).
   void _cycleSpeed() {
-    HapticFeedback.lightImpact();
+    Haptics.tap();
     _setSpeed(nextSpeed(_speed));
   }
 
@@ -598,7 +754,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// 진행 막대를 끌어 놓은 곳으로 **정확 이동** (F3-2). 0.1초 단위로 맞춘 그 시각으로 간다 —
   /// 끄는 동안 보여 준 숫자와 도착한 위치가 같게.
   void _seekToPosition(Duration target) {
-    HapticFeedback.lightImpact();
+    Haptics.tap();
     _resumeFrom = null;
     final Duration total = _service.duration;
     // 끝까지 끌면 끝 0.1초 전에서 멈춘다 — 정확히 끝으로 가면 재생이 끝나 버린다 (F4-6과 같음).
@@ -803,13 +959,20 @@ class _PlayerScreenState extends State<PlayerScreen>
                 ? null
                 : (landscape && visible ? _landscapeControlsHeight : 12),
             child: Center(
-              child: SubtitleLayer(
-                track: _subtitles.track!,
-                positionStream: _service.positionStream,
-                initialPosition: _service.position,
-                offset: _subtitles.offset,
-                size: _subtitles.size,
-              ),
+              child: _usingEmbedded
+                  // 영상 안 자막: 엔진이 주는 지금 글자를 같은 모양으로 그린다 (싱크는 엔진이).
+                  ? EngineSubtitleLayer(
+                      textStream: _service.embeddedTextStream,
+                      initialText: _service.embeddedText,
+                      size: _subtitles.size,
+                    )
+                  : SubtitleLayer(
+                      track: _subtitles.track!,
+                      positionStream: _service.positionStream,
+                      initialPosition: _service.position,
+                      offset: _subtitles.offset,
+                      size: _subtitles.size,
+                    ),
             ),
           ),
         _VideoTapZones(onSeek: _seekStep, onTap: _controls.tap),
@@ -834,6 +997,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     title: widget.title,
     subtitlesOn: _subtitles.enabled,
     onToggleSubtitles: _toggleSubtitles,
+    onMenu: _openMenu,
   );
 
   Widget _speedPill() => _PillButton(
@@ -957,11 +1121,15 @@ class _TopRow extends StatelessWidget {
     required this.title,
     required this.subtitlesOn,
     required this.onToggleSubtitles,
+    required this.onMenu,
   });
 
   final String title;
   final bool subtitlesOn;
   final VoidCallback onToggleSubtitles;
+
+  /// ⋮ 메뉴 (자막 파일 고르기 · 영상 안 자막 · 설정).
+  final VoidCallback onMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -999,6 +1167,13 @@ class _TopRow extends StatelessWidget {
               subtitlesOn ? 'CC 자막 켜짐' : 'CC 자막 꺼짐',
               style: const TextStyle(fontSize: 15),
             ),
+          ),
+          // ⋮ 메뉴 (SCREENS S2 위 줄).
+          IconButton(
+            onPressed: onMenu,
+            icon: const Icon(Icons.more_vert, color: Colors.white),
+            tooltip: '메뉴',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           ),
         ],
       ),
@@ -1645,6 +1820,102 @@ class _FailureNotice extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// ⋮ 메뉴 판. 고르면 할 일을 돌려주고 닫힌다 — 할 일은 판이 닫힌 뒤 재생 화면이 한다.
+class _MenuSheet extends StatelessWidget {
+  const _MenuSheet({
+    required this.embeddedLabels,
+    required this.currentEmbedded,
+    required this.onPickFile,
+    required this.onEmbedded,
+    required this.onSettings,
+  });
+
+  /// 영상 안 자막 트랙 이름들. 없으면 그 칸을 안 보인다.
+  final List<String> embeddedLabels;
+
+  /// 지금 쓰는 영상 안 자막 번호 (파일 자막·자막 없음이면 null).
+  final int? currentEmbedded;
+  final VoidCallback onPickFile;
+  final ValueChanged<int> onEmbedded;
+  final VoidCallback onSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color accent = Theme.of(context).colorScheme.primary;
+    void choose(VoidCallback action) => Navigator.of(context).pop(action);
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ListTile(
+              leading: const Icon(
+                Icons.subtitles_outlined,
+                color: Colors.white,
+              ),
+              title: const Text(
+                '자막 파일 고르기',
+                style: TextStyle(color: Colors.white, fontSize: 16),
+              ),
+              subtitle: const Text(
+                'SMI · SRT · ASS · SSA · VTT · SUB · TXT',
+                style: TextStyle(color: Colors.white54),
+              ),
+              onTap: () => choose(onPickFile),
+            ),
+            if (embeddedLabels.isNotEmpty) ...[
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Text(
+                  '영상 안 자막',
+                  style: TextStyle(color: Colors.white70, fontSize: 14),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (int i = 0; i < embeddedLabels.length; i++)
+                      OutlinedButton(
+                        onPressed: () => choose(() => onEmbedded(i)),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          backgroundColor: i == currentEmbedded ? accent : null,
+                          foregroundColor: i == currentEmbedded
+                              ? Colors.black
+                              : Colors.white,
+                          side: BorderSide(
+                            color: i == currentEmbedded
+                                ? accent
+                                : Colors.white38,
+                          ),
+                        ),
+                        child: Text(embeddedLabels[i]),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            ListTile(
+              leading: const Icon(Icons.settings, color: Colors.white),
+              title: const Text(
+                '설정',
+                style: TextStyle(color: Colors.white, fontSize: 16),
+              ),
+              onTap: () => choose(onSettings),
+            ),
+          ],
         ),
       ),
     );

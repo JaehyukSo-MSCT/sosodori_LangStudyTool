@@ -85,6 +85,18 @@ class FileService {
     ];
   }
 
+  /// 허락했던 폴더의 계속 읽기 권한을 돌려준다 (설정 화면에서 폴더 빼기).
+  Future<void> releaseFolder(String folderUri) async {
+    _checkPlatform();
+    await _channel.invokeMethod<void>('releaseFolder', {'uri': folderUri});
+  }
+
+  /// 앱 버전 글자 (`1.0.0 (1)`) — 설정 화면 "앱 정보". 라이브러리 없이 안드로이드에 직접 묻는다.
+  Future<String> appVersion() async {
+    _checkPlatform();
+    return await _channel.invokeMethod<String>('appVersion') ?? '?';
+  }
+
   Future<PickedFile?> _pick(String method) async {
     _checkPlatform();
     final Map<Object?, Object?>? m = await _channel

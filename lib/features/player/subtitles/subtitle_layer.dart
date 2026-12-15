@@ -49,6 +49,41 @@ class SubtitleLayer extends StatelessWidget {
   }
 }
 
+/// 영상 안 자막(MKV 등)을 그리는 부품 (D-005·D-012).
+///
+/// 엔진(mpv)이 **지금 보일 글자**를 주면 [SubtitleLayer]와 같은 모양(흰 글자·검은 테두리·크기)으로 그린다.
+/// 싱크는 엔진의 `sub-delay`가 맞추므로 여기서는 하지 않는다 (PlayerService.setSubtitleDelay).
+class EngineSubtitleLayer extends StatelessWidget {
+  const EngineSubtitleLayer({
+    super.key,
+    required this.textStream,
+    required this.initialText,
+    this.size = SubtitleSize.normal,
+  });
+
+  final Stream<String> textStream;
+  final String initialText;
+  final SubtitleSize size;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: StreamBuilder<String>(
+        stream: textStream,
+        initialData: initialText,
+        builder: (context, snapshot) {
+          final String text = snapshot.data ?? '';
+          if (text.isEmpty) return const SizedBox.shrink();
+          return _OutlinedText(
+            text: keepWordsTogether(text),
+            fontSize: size.fontSize,
+          );
+        },
+      ),
+    );
+  }
+}
+
 /// 테두리 글자: 같은 글자를 두 번 겹쳐 그린다 — 아래는 굵은 검은 선, 위는 흰 글자.
 /// (그림자만 쓰면 흰 배경 장면에서 테두리가 흐려서 선으로 그린다.)
 class _OutlinedText extends StatelessWidget {

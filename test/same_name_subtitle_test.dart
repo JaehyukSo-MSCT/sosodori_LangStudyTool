@@ -36,4 +36,26 @@ void main() {
     expect(withSubtitleFolder(['a'], 'b'), ['a', 'b']);
     expect(withSubtitleFolder(['a', 'b'], 'a'), ['a', 'b']);
   });
+
+  test('허락 폴더 이름: 주소 → Movies/study, SD카드 표시, 빼기', () {
+    expect(
+      folderLabel(
+        'content://com.android.externalstorage.documents/tree/primary%3AMovies%2Fstudy',
+      ),
+      'Movies/study',
+    );
+    expect(
+      folderLabel(
+        'content://com.android.externalstorage.documents/tree/1A2B-3C4D%3AMovies',
+      ),
+      'SD카드 · Movies',
+    );
+    expect(
+      folderLabel(
+        'content://com.android.externalstorage.documents/tree/primary%3A',
+      ),
+      '(맨 위)',
+    );
+    expect(withoutSubtitleFolder(['a', 'b'], 'a'), ['b']);
+  });
 }

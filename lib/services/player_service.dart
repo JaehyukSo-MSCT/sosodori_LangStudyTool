@@ -4,6 +4,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../features/player/seek/seek_target.dart';
+import '../features/player/subtitles/embedded_subtitle.dart';
 
 /// 재생 엔진(media_kit → mpv)을 감싸는 **단 하나의 창구**.
 ///
@@ -151,6 +152,72 @@ class PlayerService {
     return seekTo(target);
   }
 
+  // ── 영상 안 자막 (MKV 등, D-005·D-012) ──────────────────────────────
+  //
+  // 엔진(mpv)은 자막을 화면에 그리지 않는다 — media_kit이 `sub-visibility=no`로 열고, 재생 화면은
+  // `SubtitleViewConfiguration(visible: false)`로 media_kit 자막도 끈다. 엔진에게서 **지금 보일 글자**
+  // (`sub-text`, media_kit `stream.subtitle`)만 받아 앱이 직접 그린다 (D-012).
+
+  /// 영상 안 자막 트랙들. 엔진이 붙여 주는 "자동(auto)"·"끔(no)"·바깥 파일 자막은 뺀다.
+  List<EmbeddedSubtitle> get embeddedSubtitles =>
+      _embeddedFrom(_player.state.tracks.subtitle);
+
+  /// 영상을 연 직후엔 트랙 목록이 조금 늦게 올 수 있어 [wait]까지 기다린다. 없으면 빈 목록.
+  Future<List<EmbeddedSubtitle>> embeddedSubtitlesSoon({
+    Duration wait = const Duration(seconds: 1),
+  }) async {
+    final List<EmbeddedSubtitle> now = embeddedSubtitles;
+    if (now.isNotEmpty) return now;
+    try {
+      return await _player.stream.tracks
+          .map((t) => _embeddedFrom(t.subtitle))
+          .firstWhere((list) => list.isNotEmpty)
+          .timeout(wait);
+    } on TimeoutException {
+      return const [];
+    } on StateError {
+      return const [];
+    }
+  }
+
+  static List<EmbeddedSubtitle> _embeddedFrom(List<SubtitleTrack> tracks) => [
+    for (final SubtitleTrack t in tracks)
+      if (t.id != 'auto' && t.id != 'no' && !t.uri && !t.data)
+        EmbeddedSubtitle(
+          id: t.id,
+          title: t.title,
+          language: t.language,
+          isDefault: t.isDefault ?? false,
+        ),
+  ];
+
+  /// 영상 안 자막 트랙 고르기. null이면 끔 — 자막 파일을 쓸 때는 엔진이 자막을 해독하지 않게 끈다.
+  Future<void> selectEmbedded(String? id) => _player.setSubtitleTrack(
+    id == null ? SubtitleTrack.no() : SubtitleTrack(id, null, null),
+  );
+
+  /// 영상 안 자막의 싱크 (F6). 파일 자막은 앱이 문장을 찾을 때 싱크를 적용하지만(D-012),
+  /// 영상 안 자막은 엔진이 지금 글자만 주므로 엔진의 `sub-delay`로 맞춘다. + = 자막 늦게 (같은 방향).
+  Future<void> setSubtitleDelay(Duration delay) async {
+    final platform = _player.platform;
+    if (platform is NativePlayer) {
+      await platform.setProperty(
+        'sub-delay',
+        (delay.inMilliseconds / 1000).toStringAsFixed(3),
+      );
+      // 멈춘 상태에서는 엔진이 자막을 다시 고르지 않아, 싱크를 앞당겨도 글자가 안 바뀐다
+      // (가상 폰에서 확인, 2026-12-15). 같은 자리로 정확 탐색해 다시 고르게 한다 — 위치는 그대로.
+      if (!_player.state.playing) await seekTo(_player.state.position);
+    }
+  }
+
+  /// 영상 안 자막의 지금 글자 (없으면 빈 글자).
+  Stream<String> get embeddedTextStream =>
+      _player.stream.subtitle.map(_firstLine);
+  String get embeddedText => _firstLine(_player.state.subtitle);
+
+  static String _firstLine(List<String> lines) =>
+      lines.isEmpty ? '' : lines.first.trim();
   Stream<Duration> get positionStream => _player.stream.position;
   Stream<Duration> get durationStream => _player.stream.duration;
   Stream<bool> get playingStream => _player.stream.playing;

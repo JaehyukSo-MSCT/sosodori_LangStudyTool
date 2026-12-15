@@ -73,3 +73,32 @@ List<String> subtitleFoldersFromJson(Object? json) => [
 /// 폴더를 목록에 더한다 (이미 있으면 그대로).
 List<String> withSubtitleFolder(List<String> folders, String folder) =>
     folders.contains(folder) ? folders : [...folders, folder];
+
+/// 허락 폴더 주소 → 화면에 보일 이름 (설정 화면 "자막 찾는 폴더").
+///
+/// `content://com.android.externalstorage.documents/tree/primary%3AMovies%2Fstudy` → `Movies/study`.
+/// 내장 저장소(`primary`)가 아니면(SD카드 등) 앞에 `SD카드 · `를 붙인다. 모양이 다르면 주소 끝부분.
+String folderLabel(String treeUri) {
+  final int at = treeUri.indexOf('/tree/');
+  if (at < 0) return treeUri.split('/').last;
+  String id = treeUri.substring(at + 6);
+  final int slash = id.indexOf('/');
+  if (slash >= 0) id = id.substring(0, slash);
+  try {
+    id = Uri.decodeComponent(id);
+  } on ArgumentError {
+    // 이상한 글자가 섞였으면 그대로 보여 준다
+  }
+  final int colon = id.indexOf(':');
+  if (colon < 0) return id;
+  final String volume = id.substring(0, colon);
+  final String path = id.substring(colon + 1);
+  final String shown = path.isEmpty ? '(맨 위)' : path;
+  return volume == 'primary' ? shown : 'SD카드 · $shown';
+}
+
+/// 폴더를 목록에서 뺀다.
+List<String> withoutSubtitleFolder(List<String> folders, String folder) => [
+  for (final String f in folders)
+    if (f != folder) f,
+];

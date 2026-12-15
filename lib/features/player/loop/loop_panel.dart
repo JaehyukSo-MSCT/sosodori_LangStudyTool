@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../common/haptics.dart';
 import '../../../common/time_format.dart';
 import 'ab_loop.dart';
 
@@ -74,7 +74,7 @@ class _LoopPanelHostState extends State<_LoopPanelHost> {
 
   /// [next]가 [LoopError]면 알리고, [AbLoop]면 적용한다.
   void _apply(Object next) {
-    HapticFeedback.lightImpact();
+    Haptics.tap();
     if (next is LoopError) {
       setState(() => _error = next.message);
       return;

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:langstudytool/common/saved_settings.dart';
+import 'package:langstudytool/features/player/subtitles/subtitle_decoder.dart';
 import 'package:langstudytool/features/player/subtitles/subtitle_settings.dart';
 import 'package:test/test.dart';
 
@@ -21,6 +22,25 @@ void main() {
         subtitleSize: SubtitleSize.extraLarge,
       );
       expect(AppPrefs.fromJson(roundTrip(p.toJson())), p);
+    });
+
+    test('진동·자막 인코딩 (설정 화면): 처음값 켜짐·자동, 썼다 읽으면 그대로', () {
+      expect(const AppPrefs().haptics, isTrue);
+      expect(const AppPrefs().subtitleEncoding, SubtitleEncoding.auto);
+      const AppPrefs p = AppPrefs(
+        haptics: false,
+        subtitleEncoding: SubtitleEncoding.cp949,
+      );
+      expect(AppPrefs.fromJson(roundTrip(p.toJson())), p);
+      // 예전 버전이 저장한 값(두 칸이 없음)도 읽힌다
+      expect(
+        AppPrefs.fromJson({'stepSeconds': 3}),
+        const AppPrefs(stepSeconds: 3),
+      );
+      expect(
+        AppPrefs.fromJson({'haptics': 'x', 'subtitleEncoding': '없음'}),
+        const AppPrefs(),
+      );
     });
 
     test('망가진 값은 그 칸만 처음값', () {
@@ -52,6 +72,15 @@ void main() {
         subtitleName: '영화.smi',
       );
       expect(VideoPrefs.fromJson(roundTrip(p.toJson())), p);
+    });
+
+    test('영상 안 자막(MKV) 트랙 번호도 저장된다', () {
+      const VideoPrefs p = VideoPrefs(embeddedTrackId: '2', trackIndex: 1);
+      expect(VideoPrefs.fromJson(roundTrip(p.toJson())), p);
+      expect(
+        VideoPrefs.fromJson({'embeddedTrackId': 5}).embeddedTrackId,
+        isNull,
+      );
     });
 
     test('싱크는 0.1초 단위·±10분으로 다시 맞춘다', () {

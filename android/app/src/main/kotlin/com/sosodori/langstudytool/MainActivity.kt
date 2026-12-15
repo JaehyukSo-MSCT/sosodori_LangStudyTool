@@ -52,6 +52,8 @@ class MainActivity : FlutterActivity() {
             "canOpenAll" -> canOpenAll(call.argument<List<String>>("uris"), result)
             "pickFolder" -> pickFolder(call.argument<String>("near"), result)
             "listSubtitleFiles" -> listSubtitleFiles(call.argument<List<String>>("trees"), result)
+            "releaseFolder" -> releaseFolder(call.argument<String>("uri"), result)
+            "appVersion" -> appVersion(result)
             else -> result.notImplemented()
         }
     }
@@ -309,5 +311,34 @@ class MainActivity : FlutterActivity() {
             }
             runOnUiThread { result.success(found) }
         }.start()
+    }
+
+    /** 설정 화면에서 폴더를 빼면 계속 읽기 권한도 돌려준다 — 안드로이드가 앱마다 권한 수를 제한해서. */
+    private fun releaseFolder(uriText: String?, result: MethodChannel.Result) {
+        try {
+            if (uriText != null) {
+                contentResolver.releasePersistableUriPermission(
+                    Uri.parse(uriText),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+        } catch (_: Exception) {
+            // 이미 풀린 권한 — 목록에서만 빼면 된다
+        }
+        result.success(null)
+    }
+
+    /** 앱 버전 `1.0.0 (1)` (설정 화면 "앱 정보"). pubspec.yaml의 version이 빌드 때 여기로 들어간다. */
+    private fun appVersion(result: MethodChannel.Result) {
+        try {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            val code = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+            result.success("${info.versionName} ($code)")
+        } catch (e: Exception) {
+            result.success("?")
+        }
     }
 }

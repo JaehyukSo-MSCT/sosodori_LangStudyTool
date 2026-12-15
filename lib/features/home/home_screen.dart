@@ -7,6 +7,7 @@ import '../../common/time_format.dart';
 import '../../services/file_service.dart';
 import '../../services/settings_store.dart';
 import '../player/player_screen.dart';
+import '../settings/settings_screen.dart';
 
 /// S1 홈 — [+ 영상 열기] + 최근 본 영상 목록 (F2-1·F2-3·F2-4).
 ///
@@ -52,8 +53,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) _checkFiles();
   }
 
+  /// 최근 목록이 바뀌었다는 알림. 바로 다시 그리지 않고 **다음 장면에서** 그린다 —
+  /// 이 알림은 재생 화면이 열리는 순간(initState의 markOpened)과 닫히는 순간(dispose의 위치 저장)에도
+  /// 오는데, 그때는 Flutter가 화면을 짓는 중이라 바로 setState하면 오류가 난다 (가상 폰 기록, 2026-12-15).
   void _onRecentChanged() {
-    if (mounted) setState(() => _recent = widget.store.recent);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _recent = widget.store.recent);
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   /// 저장된 목록을 다시 읽고, 파일이 아직 열리는지 뒤에서 확인한다.
@@ -121,6 +128,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (mounted) _reload();
   }
 
+  /// ⚙ 설정 (S3). 돌아오면 목록·카드 글자를 다시 읽는다 (최근 목록 비우기·영상별 값 지우기).
+  Future<void> _openSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsScreen(store: widget.store),
+      ),
+    );
+    if (mounted) _reload();
+  }
+
   /// 카드 길게 누르기 → [목록에서 지우기] (F2-4). 폰의 영상 파일은 안 지운다.
   Future<void> _askRemove(RecentVideo v) async {
     final bool? remove = await showModalBottomSheet<bool>(
@@ -166,7 +183,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('LangStudyTool')),
+      appBar: AppBar(
+        title: const Text('LangStudyTool'),
+        actions: [
+          // ⚙ 설정 (S1 → S3)
+          TextButton.icon(
+            onPressed: _openSettings,
+            icon: const Icon(Icons.settings),
+            label: const Text('설정'),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: _recent.isEmpty ? _buildEmpty() : _buildList(),
     );
   }
@@ -212,6 +240,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _RecentCard(
           video: v,
           subtitleName: widget.store.video(v.uri).subtitleName,
+          embeddedSubtitle: widget.store.video(v.uri).embeddedTrackId != null,
           missing: _missing.contains(v.uri),
           onTap: () => _openRecent(v),
           onLongPress: () => _askRemove(v),
@@ -227,6 +256,7 @@ class _RecentCard extends StatelessWidget {
   const _RecentCard({
     required this.video,
     required this.subtitleName,
+    this.embeddedSubtitle = false,
     required this.missing,
     required this.onTap,
     required this.onLongPress,
@@ -236,6 +266,9 @@ class _RecentCard extends StatelessWidget {
 
   /// 이 영상에 고른 자막 파일 이름 (영상마다 저장한 값). 없으면 null.
   final String? subtitleName;
+
+  /// 영상 안 자막(MKV)을 쓰는 영상 — 카드에 `자막 영상 안`.
+  final bool embeddedSubtitle;
 
   /// 파일을 열 수 없으면 흐리게 + "파일을 찾을 수 없습니다".
   final bool missing;
@@ -251,7 +284,7 @@ class _RecentCard extends StatelessWidget {
         : formatPlayTime(video.position);
     final String info = missing
         ? '파일을 찾을 수 없습니다'
-        : '${_subtitleLabel(subtitleName)} · ${_dateLabel(video.openedAt)}';
+        : '${embeddedSubtitle ? '자막 영상 안' : _subtitleLabel(subtitleName)} · ${_dateLabel(video.openedAt)}';
     return Opacity(
       opacity: missing ? 0.45 : 1,
       child: Card(

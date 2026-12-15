@@ -98,6 +98,23 @@ class SettingsStore {
     jsonEncode(withSubtitleFolder(subtitleFolders, folderUri)),
   );
 
+  /// 설정 화면 "자막 찾는 폴더"에서 빼기.
+  Future<void> removeSubtitleFolder(String folderUri) => _prefs.setString(
+    _foldersKey,
+    jsonEncode(withoutSubtitleFolder(subtitleFolders, folderUri)),
+  );
+
+  /// 설정 화면 "영상별 저장값 지우기": 모든 영상의 자막 파일·싱크·언어·구간 반복을 처음값으로.
+  /// 최근 목록·마지막 위치·앱 전체 값은 그대로.
+  Future<void> clearAllVideoPrefs() async {
+    for (final String key in _prefs.keys.toList()) {
+      if (key.startsWith(_videoPrefix)) await _prefs.remove(key);
+    }
+  }
+
+  /// 설정 화면 "최근 목록 비우기". 영상 파일과 영상마다 값은 그대로.
+  Future<void> clearRecent() => _saveRecent(const []);
+
   Object? _read(String key) {
     final String? text = _prefs.getString(key);
     if (text == null) return null;
