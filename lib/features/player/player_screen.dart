@@ -11,6 +11,7 @@ import '../../common/time_format.dart';
 import '../../services/file_service.dart';
 import '../../services/player_service.dart';
 import '../../services/settings_store.dart';
+import 'controls_visibility.dart';
 import 'loop/ab_loop.dart';
 import 'loop/loop_panel.dart';
 import 'open_failure.dart';
@@ -115,6 +116,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _service.setRate(_speed).whenComplete(() => _openVideo(resumeFrom));
     _playingSub = _service.playingStream.listen((playing) {
       if (!playing) _savePosition(); // 일시정지하면 바로 저장
+      _controls.setPlaying(playing); // 재생 중이면 3초 뒤 버튼 숨김, 멈추면 보임 (F3-6)
     });
     // 재생 중에는 몇 초마다 저장 — 앱이 갑자기 꺼져도 위치가 거의 남는다 (F9-5).
     _positionTimer = Timer.periodic(
@@ -212,12 +214,14 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   /// [A-B] 길게 누르기 = S2-b 구간 반복 판.
   Future<void> _openLoopPanel() async {
-    await showLoopPanel(
-      context: context,
-      loop: () => _loop,
-      position: () => _service.position,
-      duration: () => _service.duration,
-      onChanged: _setLoop,
+    await _withPanel(
+      () => showLoopPanel(
+        context: context,
+        loop: () => _loop,
+        position: () => _service.position,
+        duration: () => _service.duration,
+        onChanged: _setLoop,
+      ),
     );
   }
 
@@ -370,6 +374,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     _playingSub?.cancel();
     _loopSub?.cancel();
     _flashTimer?.cancel();
+    _controls.dispose();
+    // 가로에서 숨긴 상태 표시줄을 홈 화면에서는 다시 보이게.
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _service.dispose();
     super.dispose();
   }
@@ -388,6 +395,9 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   void _showFlash(String text) {
     _flashTimer?.cancel();
+    _controls.dispose();
+    // 가로에서 숨긴 상태 표시줄을 홈 화면에서는 다시 보이게.
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     setState(() => _flash = text);
     _flashTimer = Timer(const Duration(milliseconds: 600), () {
       if (mounted) setState(() => _flash = null);
@@ -419,12 +429,14 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   Future<void> _openSubtitlePanel() async {
     setState(() => _subtitlePanelOpen = true);
-    await showSubtitlePanel(
-      context: context,
-      settings: () => _subtitles,
-      onChanged: _setSubtitles,
-      fileName: () => _subtitleName,
-      onPickFile: _pickSubtitleFile,
+    await _withPanel(
+      () => showSubtitlePanel(
+        context: context,
+        settings: () => _subtitles,
+        onChanged: _setSubtitles,
+        fileName: () => _subtitleName,
+        onPickFile: _pickSubtitleFile,
+      ),
     );
     if (mounted) setState(() => _subtitlePanelOpen = false);
   }
@@ -446,19 +458,23 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   /// [속도] 길게 누르기 = S2-d 속도 고르기.
   Future<void> _pickSpeed() async {
-    final double? picked = await showModalBottomSheet<double>(
-      context: context,
-      backgroundColor: const Color(0xFF202020),
-      builder: (context) => _SpeedPicker(current: _speed),
+    final double? picked = await _withPanel(
+      () => showModalBottomSheet<double>(
+        context: context,
+        backgroundColor: const Color(0xFF202020),
+        builder: (context) => _SpeedPicker(current: _speed),
+      ),
     );
     if (picked != null && picked != _speed) _setSpeed(picked);
   }
 
   Future<void> _pickStep() async {
-    final int? picked = await showModalBottomSheet<int>(
-      context: context,
-      backgroundColor: const Color(0xFF202020),
-      builder: (context) => _StepPicker(current: _stepSeconds),
+    final int? picked = await _withPanel(
+      () => showModalBottomSheet<int>(
+        context: context,
+        backgroundColor: const Color(0xFF202020),
+        builder: (context) => _StepPicker(current: _stepSeconds),
+      ),
     );
     if (picked != null) {
       setState(() => _stepSeconds = picked);
@@ -466,110 +482,371 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  /// 조작 버튼 보이기/숨기기 (F3-6).
+  late final ControlsVisibility _controls = ControlsVisibility(
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
+  );
+
+  /// 판을 여는 동안은 버튼을 숨기지 않는다 (UIUX 5장).
+  Future<T> _withPanel<T>(Future<T> Function() open) async {
+    _controls.hold();
+    try {
+      return await open();
+    } finally {
+      _controls.release();
+    }
+  }
+
+  /// 진행 막대를 끌어 놓은 곳으로 **정확 이동** (F3-2). 0.1초 단위로 맞춘 그 시각으로 간다 —
+  /// 끄는 동안 보여 준 숫자와 도착한 위치가 같게.
+  void _seekToPosition(Duration target) {
+    HapticFeedback.lightImpact();
+    _resumeFrom = null;
+    final Duration total = _service.duration;
+    // 끝까지 끌면 끝 0.1초 전에서 멈춘다 — 정확히 끝으로 가면 재생이 끝나 버린다 (F4-6과 같음).
+    Duration t = target;
+    final Duration last = total - const Duration(milliseconds: 100);
+    if (t > last) t = last;
+    if (t < Duration.zero) t = Duration.zero;
+    t = Duration(milliseconds: t.inMilliseconds - t.inMilliseconds % 100);
+    _lastPosition = t; // 구간 반복: 이동이지 재생으로 B를 지난 게 아니다
+    _service.jumpTo(t);
+  }
+
+  /// 가로면 상태 표시줄·아래 버튼 줄을 숨겨 영상을 화면 가득 (UIUX 7장).
+  bool? _wasLandscape;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final bool landscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    if (landscape != _wasLandscape) {
+      _wasLandscape = landscape;
+      SystemChrome.setEnabledSystemUIMode(
+        landscape ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final bool landscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
     return Scaffold(
       // 재생 화면 바탕은 검정 (UIUX 8장).
       backgroundColor: Colors.black,
-      body: SafeArea(
-        child: Column(
-          children: [
-            _TopRow(
-              title: widget.title,
-              subtitlesOn: _subtitles.enabled,
-              onToggleSubtitles: _toggleSubtitles,
-            ),
-            Expanded(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Video(
-                    controller: _service.videoController,
-                    // media_kit 기본 조작 버튼은 끈다. 기본 버튼에는 두 번 톡톡 10초 이동 같은
-                    // 우리 규칙(D-004·D-008)과 다른 동작이 들어 있어서, 버튼은 직접 만든다.
-                    controls: NoVideoControls,
-                    // media_kit이 스스로 그리는 자막은 끈다. 자막은 앱이 직접 그린다 (D-012) —
-                    // 둘 다 켜 두면 영상 안 자막(MKV)이 있을 때 자막이 두 번 겹쳐 보인다.
-                    subtitleViewConfiguration: const SubtitleViewConfiguration(
-                      visible: false,
+      body: Listener(
+        // 화면을 만질 때마다 버튼 숨김 3초를 처음부터 다시 센다.
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => _controls.touched(),
+        child: landscape ? _buildLandscape() : _buildPortrait(),
+      ),
+    );
+  }
+
+  /// 세로 (SCREENS S2 세로): 위 줄 / 영상 / 시간·막대 / 1줄 크게 / 2줄.
+  /// 버튼을 숨겨도 자리는 그대로 둔다 — 영상이 커졌다 작아졌다 하면 눈이 피곤해서.
+  Widget _buildPortrait() {
+    final bool visible = _controls.visible;
+    return SafeArea(
+      child: Column(
+        children: [
+          _Hideable(visible: visible, onShow: _controls.show, child: _topRow()),
+          Expanded(child: _videoArea(landscape: false)),
+          _Hideable(
+            visible: visible,
+            onShow: _controls.show,
+            child: Column(
+              children: [
+                _TimeRow(service: _service),
+                _ProgressBar(
+                  service: _service,
+                  loop: _loop,
+                  onSeek: _seekToPosition,
+                  onHold: _controls.hold,
+                  onRelease: _controls.release,
+                ),
+                _SeekRow(
+                  service: _service,
+                  stepSeconds: _stepSeconds,
+                  onSeek: _seekStep,
+                ),
+                // 2줄: [속도] [자막] [A-B] [간격]. 좁은 폰에서 넘치지 않게 필요하면 살짝 줄인다.
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: _spaced([
+                        _speedPill(),
+                        _subtitlePill(),
+                        _loopPill(),
+                        _stepPill(),
+                      ]),
                     ),
                   ),
-                  // 자막: 영상 칸 맨 아래 가운데. 영상 칸 안에만 그리므로
-                  // 아래쪽 조작 버튼과 겹치지 않는다 (F5-9).
-                  // 자막 판이 열린 동안에는 영상 칸 **맨 위**로 옮긴다 — 판(화면 아래 절반)이
-                  // 자막을 가리면 싱크를 맞추면서 자막을 볼 수 없어서 (가상 폰에서 확인, 2026-12-12).
-                  if (_subtitles.enabled && _subtitles.track != null)
-                    Positioned(
-                      left: 16,
-                      right: 16,
-                      top: _subtitlePanelOpen ? 12 : null,
-                      bottom: _subtitlePanelOpen ? null : 12,
-                      child: Center(
-                        child: SubtitleLayer(
-                          track: _subtitles.track!,
-                          positionStream: _service.positionStream,
-                          initialPosition: _service.position,
-                          offset: _subtitles.offset,
-                          size: _subtitles.size,
-                        ),
-                      ),
-                    ),
-                  _DoubleTapZones(onSeek: _seekStep),
-                  if (_flash != null) Center(child: _Flash(text: _flash!)),
-                  // 못 열었으면 영상 칸 전체를 덮는 안내 (F2-5). 두 번 톡톡도 막는다.
-                  if (_failure != null) _FailureNotice(failure: _failure!),
-                ],
-              ),
+                ),
+              ],
             ),
-            _TimeRow(service: _service),
-            // 진행 막대 + A~B 구간 색 (F7-8). 지금은 보기만 — 끌어서 이동은 F3-2에서.
-            _ProgressBar(service: _service, loop: _loop),
-            _SeekRow(
-              service: _service,
-              stepSeconds: _stepSeconds,
-              onSeek: _seekStep,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 가로 (SCREENS S2 가로): 영상이 화면 가득, 위 줄과 아래 줄은 영상 위에 겹쳐 그린다.
+  Widget _buildLandscape() {
+    final bool visible = _controls.visible;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _videoArea(landscape: true),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: _Hideable(
+            visible: visible,
+            // 가로에선 숨겨진 자리 누르기가 영상 칸으로 그대로 가서 "보이기"가 된다.
+            child: _Shade(
+              fromTop: true,
+              child: SafeArea(bottom: false, child: _topRow()),
             ),
-            // 세로 2줄 (SCREENS S2 세로): [속도] [자막] [A-B] [간격].
-            // 좁은 폰에서 넘치지 않게 줄 전체를 필요하면 살짝 줄인다.
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: _Hideable(
+            visible: visible,
+            child: _Shade(
+              fromTop: false,
+              child: SafeArea(
+                top: false,
+                child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _PillButton(
-                      label: formatSpeed(_speed),
-                      // 1배가 아니면 노란 채움 — "지금 빠르게 듣는 중"이 늘 보이게 (UIUX 원칙 2·8장).
-                      highlighted: _speed != 1.0,
-                      onPressed: _cycleSpeed,
-                      onLongPress: _pickSpeed,
+                    _ProgressBar(
+                      service: _service,
+                      loop: _loop,
+                      onSeek: _seekToPosition,
+                      onHold: _controls.hold,
+                      onRelease: _controls.release,
+                      inlineTimes: true,
                     ),
-                    const SizedBox(width: 8),
-                    _PillButton(
-                      // 싱크가 0이 아니면 값을 늘 보여 준다 (F6-4): `자막 +1.2초`.
-                      label: _subtitles.offset == Duration.zero
-                          ? '자막'
-                          : '자막 ${formatSubtitleOffset(_subtitles.offset)}',
-                      onPressed: _openSubtitlePanel,
-                    ),
-                    const SizedBox(width: 8),
-                    _PillButton(
-                      label: _loopLabel,
-                      // 반복 중이면 노란 채움 (D-013).
-                      highlighted: _loop.enabled,
-                      onPressed: _quickLoop,
-                      onLongPress: _openLoopPanel,
-                    ),
-                    const SizedBox(width: 8),
-                    _PillButton(
-                      label: '간격 $_stepSeconds초',
-                      onPressed: _pickStep,
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ..._spaced([_speedPill(), _subtitlePill()]),
+                            _SeekRow(
+                              service: _service,
+                              stepSeconds: _stepSeconds,
+                              onSeek: _seekStep,
+                            ),
+                            ..._spaced([_loopPill(), _stepPill()]),
+                          ],
+                        ),
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 가로에서 아래 버튼 묶음의 대략 높이 — 버튼이 보일 때 자막을 이만큼 올린다 (F5-9).
+  static const double _landscapeControlsHeight = 130;
+
+  /// 영상 칸: 영상 · 자막 · 한 번/두 번 누르기 · 숨김 중 작은 표시 · 잠깐 표시 · 못 열었을 때 안내.
+  Widget _videoArea({required bool landscape}) {
+    final bool visible = _controls.visible;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Video(
+          controller: _service.videoController,
+          // media_kit 기본 조작 버튼은 끈다. 기본 버튼에는 두 번 톡톡 10초 이동 같은
+          // 우리 규칙(D-004·D-008)과 다른 동작이 들어 있어서, 버튼은 직접 만든다.
+          controls: NoVideoControls,
+          // media_kit이 스스로 그리는 자막은 끈다. 자막은 앱이 직접 그린다 (D-012) —
+          // 둘 다 켜 두면 영상 안 자막(MKV)이 있을 때 자막이 두 번 겹쳐 보인다.
+          subtitleViewConfiguration: const SubtitleViewConfiguration(
+            visible: false,
+          ),
+          // 아래 셋은 media_kit 기본값과 같지만, 라이브러리가 바뀌어도 우리 규칙이 유지되게 직접 적는다.
+          // 재생 중 화면 꺼짐 방지 (F3-5) — 일시정지하면 다시 꺼질 수 있다.
+          wakelock: true,
+          // 다른 앱으로 나가면 일시정지, 돌아오면 그 자리에서 멈춘 채 (F3-7).
+          pauseUponEnteringBackgroundMode: true,
+          resumeUponEnteringForegroundMode: false,
+        ),
+        // 자막: 영상 칸 맨 아래 가운데. 세로에선 영상 칸 안에만 그리므로 버튼과 안 겹치고,
+        // 가로에선 버튼이 보이는 동안 버튼 위로 올린다 (F5-9).
+        // 자막 판이 열린 동안에는 영상 칸 **맨 위**로 옮긴다 — 판(화면 아래 절반)이
+        // 자막을 가리면 싱크를 맞추면서 자막을 볼 수 없어서 (가상 폰에서 확인, 2026-12-12).
+        if (_subtitles.enabled && _subtitles.track != null)
+          AnimatedPositioned(
+            duration: const Duration(milliseconds: 200),
+            left: 16,
+            right: 16,
+            top: _subtitlePanelOpen ? 12 : null,
+            bottom: _subtitlePanelOpen
+                ? null
+                : (landscape && visible ? _landscapeControlsHeight : 12),
+            child: Center(
+              child: SubtitleLayer(
+                track: _subtitles.track!,
+                positionStream: _service.positionStream,
+                initialPosition: _service.position,
+                offset: _subtitles.offset,
+                size: _subtitles.size,
+              ),
+            ),
+          ),
+        _VideoTapZones(onSeek: _seekStep, onTap: _controls.tap),
+        // 버튼을 숨겨도 남는 작은 표시: 1배가 아닌 속도, 반복 중 (UIUX 5장·원칙 2).
+        if (!visible && (_speed != 1.0 || _loop.enabled))
+          Positioned(
+            top: landscape ? 16 : 8,
+            right: landscape ? 24 : 8,
+            child: _HiddenBadges(
+              speed: _speed == 1.0 ? null : formatSpeed(_speed),
+              looping: _loop.enabled,
+            ),
+          ),
+        if (_flash != null) Center(child: _Flash(text: _flash!)),
+        // 못 열었으면 영상 칸 전체를 덮는 안내 (F2-5). 두 번 톡톡도 막는다.
+        if (_failure != null) _FailureNotice(failure: _failure!),
+      ],
+    );
+  }
+
+  Widget _topRow() => _TopRow(
+    title: widget.title,
+    subtitlesOn: _subtitles.enabled,
+    onToggleSubtitles: _toggleSubtitles,
+  );
+
+  Widget _speedPill() => _PillButton(
+    label: formatSpeed(_speed),
+    // 1배가 아니면 노란 채움 — "지금 빠르게 듣는 중"이 늘 보이게 (UIUX 원칙 2·8장).
+    highlighted: _speed != 1.0,
+    onPressed: _cycleSpeed,
+    onLongPress: _pickSpeed,
+  );
+
+  Widget _subtitlePill() => _PillButton(
+    // 싱크가 0이 아니면 값을 늘 보여 준다 (F6-4): `자막 +1.2초`.
+    label: _subtitles.offset == Duration.zero
+        ? '자막'
+        : '자막 ${formatSubtitleOffset(_subtitles.offset)}',
+    onPressed: _openSubtitlePanel,
+  );
+
+  Widget _loopPill() => _PillButton(
+    label: _loopLabel,
+    // 반복 중이면 노란 채움 (D-013).
+    highlighted: _loop.enabled,
+    onPressed: _quickLoop,
+    onLongPress: _openLoopPanel,
+  );
+
+  Widget _stepPill() =>
+      _PillButton(label: '간격 $_stepSeconds초', onPressed: _pickStep);
+
+  /// 버튼 사이에 8dp 띄우기.
+  static List<Widget> _spaced(List<Widget> items) => [
+    for (int i = 0; i < items.length; i++) ...[
+      if (i > 0) const SizedBox(width: 8),
+      items[i],
+    ],
+  ];
+}
+
+/// 숨길 수 있는 버튼 묶음. 숨기면 흐려지며 사라지고 눌리지 않는다.
+/// [onShow]가 있으면, 숨겨진 자리를 누를 때 버튼을 보이기만 한다 (D-013: 숨겨진 버튼이 눌리지 않게).
+class _Hideable extends StatelessWidget {
+  const _Hideable({required this.visible, required this.child, this.onShow});
+
+  final bool visible;
+  final Widget child;
+  final VoidCallback? onShow;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget faded = AnimatedOpacity(
+      opacity: visible ? 1 : 0,
+      duration: const Duration(milliseconds: 200),
+      child: IgnorePointer(ignoring: !visible, child: child),
+    );
+    if (onShow == null) return faded;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: visible ? null : onShow,
+      child: faded,
+    );
+  }
+}
+
+/// 가로 화면에서 영상 위 버튼 뒤에 까는 어둑한 그림자 — 밝은 장면에서도 흰 글자가 보이게.
+class _Shade extends StatelessWidget {
+  const _Shade({required this.fromTop, required this.child});
+
+  final bool fromTop;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: fromTop ? Alignment.topCenter : Alignment.bottomCenter,
+          end: fromTop ? Alignment.bottomCenter : Alignment.topCenter,
+          colors: const [Color(0xCC000000), Color(0x00000000)],
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// 버튼이 숨겨진 동안 영상 오른쪽 위의 작은 표시: `1.5배`, 반복 중 🔁.
+class _HiddenBadges extends StatelessWidget {
+  const _HiddenBadges({required this.speed, required this.looping});
+
+  final String? speed;
+  final bool looping;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color accent = Theme.of(context).colorScheme.primary;
+    return IgnorePointer(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: Colors.black54,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (speed != null)
+              Text(speed!, style: TextStyle(color: accent, fontSize: 14)),
+            if (speed != null && looping) const SizedBox(width: 8),
+            if (looping) Icon(Icons.repeat, color: accent, size: 18),
           ],
         ),
       ),
@@ -577,8 +854,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 }
 
-/// 위 줄: 파일 이름 · [CC 자막 켜짐] (SCREENS S2 위 줄).
-/// ←(홈)과 ⋮(자막 파일·설정)는 아직 없다 — 지금은 폰의 뒤로 가기로 홈에 돌아간다.
+/// 위 줄: ← · 파일 이름 · [CC 자막 켜짐] (SCREENS S2 위 줄).
+/// ⋮(자막 파일·설정)는 아직 없다 — 자막 파일은 [자막] 판에서 고른다.
 class _TopRow extends StatelessWidget {
   const _TopRow({
     required this.title,
@@ -594,9 +871,16 @@ class _TopRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final Color accent = Theme.of(context).colorScheme.primary;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+      padding: const EdgeInsets.fromLTRB(4, 4, 8, 4),
       child: Row(
         children: [
+          // ← 홈으로 (위치는 화면이 닫힐 때 저장된다). 폰의 뒤로 가기와 같다.
+          IconButton(
+            onPressed: () => Navigator.of(context).maybePop(),
+            icon: const Icon(Icons.arrow_back, color: Colors.white),
+            tooltip: '홈으로',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          ),
           Expanded(
             child: Text(
               title,
@@ -650,14 +934,17 @@ class _Flash extends StatelessWidget {
   }
 }
 
-/// 영상 위 왼쪽 절반 = 되감기, 오른쪽 절반 = 앞으로 (두 번 톡톡, F4-7, D-008).
+/// 영상 칸 손가락 입력 (UIUX 6장):
+/// - 한 번 누르기 = 조작 버튼 보이기/숨기기 (F3-6)
+/// - 왼쪽 절반 두 번 톡톡 = 되감기, 오른쪽 절반 = 앞으로 (F4-7, D-008)
 ///
 /// 밀기·길게 누르기 같은 다른 제스처는 일부러 넣지 않는다 (D-008).
-/// 한 번 누르기(버튼 보이기/숨기기)는 F3에서 추가한다.
-class _DoubleTapZones extends StatelessWidget {
-  const _DoubleTapZones({required this.onSeek});
+/// 한 번 누르기는 두 번 톡톡이 아닌지 확인하느라 약 0.3초 늦게 반응한다.
+class _VideoTapZones extends StatelessWidget {
+  const _VideoTapZones({required this.onSeek, required this.onTap});
 
   final void Function({required bool forward}) onSeek;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -666,12 +953,14 @@ class _DoubleTapZones extends StatelessWidget {
         Expanded(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
+            onTap: onTap,
             onDoubleTap: () => onSeek(forward: false),
           ),
         ),
         Expanded(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
+            onTap: onTap,
             onDoubleTap: () => onSeek(forward: true),
           ),
         ),
@@ -958,34 +1247,186 @@ class _SpeedPicker extends StatelessWidget {
   }
 }
 
-/// 진행 막대 (SCREENS S2): 본 부분 + **A~B 구간을 노란 띠로** (F7-8).
-/// 지금은 보기만 한다 — 끌어서 정확 이동(F3-2)은 다음에. 손가락 입력을 받지 않는다.
-class _ProgressBar extends StatelessWidget {
-  const _ProgressBar({required this.service, required this.loop});
+/// 진행 막대 (SCREENS S2): 본 자리 + **A~B 구간을 노란 띠로** (F7-8).
+///
+/// **끌어서 이동** (F3-2): 막대를 손가락으로 끄는 동안 그 시각을 0.1초 단위로 크게 보여 주고,
+/// 놓으면 그 자리로 정확 이동한다. 한 번 톡 누르기는 아무것도 안 한다 — 실수로 튀지 않게.
+/// [inlineTimes]면 막대 양옆에 지금 시간·전체 시간을 둔다 (가로 화면).
+class _ProgressBar extends StatefulWidget {
+  const _ProgressBar({
+    required this.service,
+    required this.loop,
+    required this.onSeek,
+    required this.onHold,
+    required this.onRelease,
+    this.inlineTimes = false,
+  });
 
   final PlayerService service;
   final AbLoop loop;
+  final ValueChanged<Duration> onSeek;
+
+  /// 끌기 시작·끝 — 끄는 동안 버튼이 숨지 않게 (F3-6).
+  final VoidCallback onHold;
+  final VoidCallback onRelease;
+  final bool inlineTimes;
+
+  @override
+  State<_ProgressBar> createState() => _ProgressBarState();
+}
+
+class _ProgressBarState extends State<_ProgressBar> {
+  /// 끄는 중인 시각. 끌지 않으면 null.
+  Duration? _drag;
+
+  /// 놓은 직후 잠깐 점을 놓은 자리에 붙잡아 둔다 — 엔진이 도착하기 전 옛 위치가 와서
+  /// 점이 뒤로 튀었다 돌아오는 게 보이지 않게.
+  Duration? _held;
+  DateTime? _heldUntil;
+
+  Duration _at(double dx, double width) {
+    final Duration total = widget.service.duration;
+    if (total <= Duration.zero || width <= 0) return Duration.zero;
+    final double r = (dx / width).clamp(0.0, 1.0);
+    final int ms = (total.inMilliseconds * r).round();
+    return Duration(milliseconds: ms - ms % 100); // 0.1초 단위로 보여 주고 그리로 간다
+  }
+
+  Duration _shown(Duration playing) {
+    final Duration? drag = _drag;
+    if (drag != null) return drag;
+    final Duration? held = _held;
+    final DateTime? until = _heldUntil;
+    if (held != null && until != null && DateTime.now().isBefore(until)) {
+      if ((playing - held).inMilliseconds.abs() > 300) return held;
+    }
+    return playing;
+  }
+
+  static const TextStyle _timeStyle = TextStyle(
+    color: Colors.white,
+    fontSize: 15,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
 
   @override
   Widget build(BuildContext context) {
     final Color accent = Theme.of(context).colorScheme.primary;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 10, 24, 2),
-      child: StreamBuilder<Duration>(
-        stream: service.positionStream,
-        initialData: service.position,
-        builder: (context, snapshot) => CustomPaint(
-          size: const Size(double.infinity, 14),
-          painter: _ProgressPainter(
-            position: snapshot.data ?? Duration.zero,
-            total: service.duration,
-            a: loop.a,
-            b: loop.b,
-            loopOn: loop.enabled,
-            accent: accent,
+    final PlayerService service = widget.service;
+    return StreamBuilder<Duration>(
+      stream: service.positionStream,
+      initialData: service.position,
+      builder: (context, snapshot) {
+        final Duration total = service.duration;
+        final Duration shown = _shown(snapshot.data ?? Duration.zero);
+        final Widget bar = LayoutBuilder(
+          builder: (context, constraints) {
+            final double width = constraints.maxWidth;
+            final double x = total <= Duration.zero
+                ? 0
+                : (shown.inMilliseconds / total.inMilliseconds).clamp(
+                        0.0,
+                        1.0,
+                      ) *
+                      width;
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragStart: total <= Duration.zero
+                  ? null
+                  : (d) {
+                      widget.onHold(); // 끄는 동안은 버튼을 숨기지 않는다 (F3-6)
+                      setState(() => _drag = _at(d.localPosition.dx, width));
+                    },
+              onHorizontalDragUpdate: (d) {
+                if (_drag == null) return;
+                setState(() => _drag = _at(d.localPosition.dx, width));
+              },
+              onHorizontalDragEnd: (_) {
+                final Duration? target = _drag;
+                if (target == null) return;
+                widget.onRelease();
+                setState(() {
+                  _drag = null;
+                  _held = target;
+                  _heldUntil = DateTime.now().add(const Duration(seconds: 1));
+                });
+                widget.onSeek(target);
+              },
+              onHorizontalDragCancel: () {
+                if (_drag == null) return;
+                widget.onRelease();
+                setState(() => _drag = null);
+              },
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  // 손가락으로 잡기 쉽게 누르는 자리는 막대보다 두껍게 (40dp).
+                  CustomPaint(
+                    size: Size(width, 40),
+                    painter: _ProgressPainter(
+                      position: shown,
+                      total: total,
+                      a: widget.loop.a,
+                      b: widget.loop.b,
+                      loopOn: widget.loop.enabled,
+                      accent: accent,
+                      dragging: _drag != null,
+                    ),
+                  ),
+                  // 끄는 동안: 손가락 위에 그 시각을 크게 (0.1초 단위).
+                  if (_drag != null)
+                    Positioned(
+                      left: (x - 70).clamp(
+                        0.0,
+                        (width - 140).clamp(0.0, width),
+                      ),
+                      bottom: 40,
+                      child: IgnorePointer(
+                        child: Container(
+                          width: 140,
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          decoration: BoxDecoration(
+                            // 불투명 — 아래 시간 글자와 겹쳐 읽기 어렵지 않게.
+                            color: Colors.black,
+                            border: Border.all(color: Colors.white38),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            formatPlayTime(_drag!, total: total),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 22,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        );
+        if (!widget.inlineTimes) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: bar,
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              Text(formatPlayTime(shown, total: total), style: _timeStyle),
+              const SizedBox(width: 12),
+              Expanded(child: bar),
+              const SizedBox(width: 12),
+              Text(formatPlayTime(total, total: total), style: _timeStyle),
+            ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -998,6 +1439,7 @@ class _ProgressPainter extends CustomPainter {
     required this.b,
     required this.loopOn,
     required this.accent,
+    this.dragging = false,
   });
 
   final Duration position;
@@ -1006,6 +1448,9 @@ class _ProgressPainter extends CustomPainter {
   final Duration? b;
   final bool loopOn;
   final Color accent;
+
+  /// 끄는 중이면 점을 크게 — 잡고 있다는 게 보이게.
+  final bool dragging;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1044,10 +1489,10 @@ class _ProgressPainter extends CustomPainter {
       );
     }
 
-    // 지금 위치: 흰 점.
+    // 지금 위치: 흰 점 (끄는 중이면 크게).
     canvas.drawCircle(
       Offset(x(position), mid),
-      6,
+      dragging ? 10 : 6,
       Paint()..color = Colors.white,
     );
   }
@@ -1059,7 +1504,8 @@ class _ProgressPainter extends CustomPainter {
       old.a != a ||
       old.b != b ||
       old.loopOn != loopOn ||
-      old.accent != accent;
+      old.accent != accent ||
+      old.dragging != dragging;
 }
 
 /// 영상을 못 열었을 때 영상 칸 가운데 안내 (F2-5): 큰 글자 이유 + 작은 글자 설명 + [홈으로].
