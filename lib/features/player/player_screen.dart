@@ -13,6 +13,7 @@ import '../../services/player_service.dart';
 import '../../services/settings_store.dart';
 import 'loop/ab_loop.dart';
 import 'loop/loop_panel.dart';
+import 'open_failure.dart';
 import 'subtitles/sample_subtitle.dart';
 import 'subtitles/subtitle_layer.dart';
 import 'subtitles/subtitle_loader.dart';
@@ -111,9 +112,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _resumeFrom = resumeFrom > Duration.zero ? resumeFrom : null;
     widget.store.markOpened(widget.uri, widget.title);
     // 속도를 먼저 걸고 연다 — 열자마자 잠깐 1배로 나오지 않게 (F8-4 마지막 속도 기억).
-    _service
-        .setRate(_speed)
-        .whenComplete(() => _service.open(widget.uri, start: resumeFrom));
+    _service.setRate(_speed).whenComplete(() => _openVideo(resumeFrom));
     _playingSub = _service.playingStream.listen((playing) {
       if (!playing) _savePosition(); // 일시정지하면 바로 저장
     });
@@ -125,6 +124,28 @@ class _PlayerScreenState extends State<PlayerScreen>
     // 구간 반복 (F7): 위치가 들어올 때마다 "B를 지나갔는지" 본다.
     _loopSub = _service.positionStream.listen(_onPositionForLoop);
     WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// 못 열었을 때의 이유 (F2-5). null이면 정상 (또는 아직 여는 중).
+  OpenFailure? _failure;
+
+  Future<void> _openVideo(Duration start) async {
+    final OpenResult result = await _service.open(widget.uri, start: start);
+    if (result == OpenResult.opened || !mounted) return;
+    // 파일을 아직 읽을 수 있는지 한 번 더 본다 — 이유를 나누려고 (open_failure.dart).
+    bool readable = true;
+    try {
+      readable = (await _files.canOpenAll([widget.uri])).first;
+    } on Object {
+      readable = true; // 확인조차 못 하면 형식 문제로 본다
+    }
+    if (!mounted) return;
+    final OpenFailure failure = OpenFailure.classify(
+      engineError: result == OpenResult.engineError,
+      readable: readable,
+    );
+    if (failure.removeFromRecent) widget.store.removeRecent(widget.uri);
+    setState(() => _failure = failure);
   }
 
   /// 구간 반복 A·B·켜짐·횟수 (F7). 영상마다 저장 (F7-10).
@@ -495,6 +516,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                     ),
                   _DoubleTapZones(onSeek: _seekStep),
                   if (_flash != null) Center(child: _Flash(text: _flash!)),
+                  // 못 열었으면 영상 칸 전체를 덮는 안내 (F2-5). 두 번 톡톡도 막는다.
+                  if (_failure != null) _FailureNotice(failure: _failure!),
                 ],
               ),
             ),
@@ -1037,4 +1060,51 @@ class _ProgressPainter extends CustomPainter {
       old.b != b ||
       old.loopOn != loopOn ||
       old.accent != accent;
+}
+
+/// 영상을 못 열었을 때 영상 칸 가운데 안내 (F2-5): 큰 글자 이유 + 작은 글자 설명 + [홈으로].
+class _FailureNotice extends StatelessWidget {
+  const _FailureNotice({required this.failure});
+
+  final OpenFailure failure;
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: Colors.black,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, color: Colors.white54, size: 48),
+              const SizedBox(height: 16),
+              Text(
+                failure.title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white, fontSize: 20),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                failure.detail,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white70, fontSize: 15),
+              ),
+              const SizedBox(height: 24),
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).pop(),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(120, 48),
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white38),
+                ),
+                child: const Text('홈으로', style: TextStyle(fontSize: 16)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -66,27 +66,51 @@ class PlayerService {
   }
 
   /// 영상을 열고 바로 재생한다. [start]가 있으면 거기부터 (이어 보기, F9-1).
+  /// 열렸는지·왜 못 열었는지를 돌려준다 (F2-5).
   ///
   /// 영상 길이가 알려지면(= 열기가 끝나면) [start]로 정확 탐색한다.
   /// media_kit의 `Media(start:)`(mpv 시작 위치)를 먼저 써 봤지만, 가상 폰에서 `content://`
   /// 영상이 0초부터 재생돼서(2026-12-15 확인) 확실한 이 방법으로 바꿨다.
   /// 처음 한순간 0초 장면이 보일 수 있다.
-  Future<void> open(String uri, {Duration start = Duration.zero}) async {
+  Future<OpenResult> open(String uri, {Duration start = Duration.zero}) async {
     await _ensureConfigured();
     _seekTarget.clear();
-    await _player.open(Media(uri));
-    if (start <= Duration.zero) return;
-    if (duration <= Duration.zero) {
+    // 엔진 오류는 mpv 기록 중 "오류" 줄에서 온다. 멀쩡한 영상에서도 해독 오류가 한 줄쯤 섞일 수 있어
+    // 오류가 왔다고 바로 실패로 보지 않고, 오류 뒤 1.5초가 지나도 영상 길이를 모를 때만 실패로 본다.
+    DateTime? errorAt;
+    final StreamSubscription<String> errorSub = _player.stream.error.listen((
+      message,
+    ) {
+      errorAt ??= DateTime.now();
+    });
+    try {
       try {
-        await _player.stream.duration
-            .firstWhere((d) => d > Duration.zero)
-            .timeout(const Duration(seconds: 15));
+        await _player.open(Media(uri));
       } on Object {
-        return; // 못 열었거나 너무 오래 걸리면 처음부터
+        return OpenResult.engineError;
       }
+      final DateTime giveUpAt = DateTime.now().add(openTimeout);
+      while (duration <= Duration.zero) {
+        final DateTime now = DateTime.now();
+        final DateTime? failedAt = errorAt;
+        if (failedAt != null &&
+            now.difference(failedAt) > const Duration(milliseconds: 1500)) {
+          return OpenResult.engineError;
+        }
+        if (now.isAfter(giveUpAt)) return OpenResult.timedOut;
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      if (start > Duration.zero) {
+        await seekTo(start < duration ? start : Duration.zero);
+      }
+      return OpenResult.opened;
+    } finally {
+      await errorSub.cancel();
     }
-    await seekTo(start < duration ? start : Duration.zero);
   }
+
+  /// 이만큼 기다려도 영상 길이를 모르면 "너무 오래 걸림"으로 본다.
+  static const Duration openTimeout = Duration(seconds: 15);
 
   Future<void> playOrPause() => _player.playOrPause();
 
@@ -139,4 +163,16 @@ class PlayerService {
     await _positionSub.cancel();
     await _player.dispose();
   }
+}
+
+/// 영상을 연 결과 (F2-5). 실패 이유를 쉬운 말로 바꾸는 건 `open_failure.dart`.
+enum OpenResult {
+  /// 열려서 재생 중.
+  opened,
+
+  /// 재생 엔진이 못 읽음 — 지원하지 않는 형식, 망가진 파일, 또는 파일을 읽을 수 없음.
+  engineError,
+
+  /// [PlayerService.openTimeout] 동안 열리지도 실패하지도 않음.
+  timedOut,
 }
