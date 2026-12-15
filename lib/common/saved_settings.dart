@@ -1,7 +1,7 @@
 /// 껐다 켜도 남는 값들 (F9, D-019).
 ///
 /// 두 묶음으로 나눈다 (FEATURES F9-2·F9-3):
-/// - [AppPrefs] **앱 전체**: 이동 간격 · 자막 글자 크기. 어떤 영상을 열어도 같다.
+/// - [AppPrefs] **앱 전체**: 이동 간격 · 자막 글자 크기 · 재생 속도. 어떤 영상을 열어도 같다.
 /// - [VideoPrefs] **영상마다**: 자막 켜짐 · 언어 · 싱크 · 고른 자막 파일.
 ///   처음 여는 영상은 처음값으로 시작하고, 전에 본 영상을 다시 열면 그 영상의 값이 돌아온다
 ///   (대표 결정 2026-12-14).
@@ -12,25 +12,36 @@
 library;
 
 import '../features/player/subtitles/subtitle_settings.dart';
+import 'playback_speed.dart';
 
 class AppPrefs {
   const AppPrefs({
     this.stepSeconds = 1,
     this.subtitleSize = SubtitleSize.normal,
+    this.speed = 1.0,
   });
 
   /// 되감기·앞으로 간격 1~10초 (F4, D-011).
   final int stepSeconds;
   final SubtitleSize subtitleSize;
 
-  AppPrefs copyWith({int? stepSeconds, SubtitleSize? subtitleSize}) => AppPrefs(
+  /// 재생 속도 — 앱 전체에 하나, 마지막 속도를 기억한다 (F8-4, D-013).
+  final double speed;
+
+  AppPrefs copyWith({
+    int? stepSeconds,
+    SubtitleSize? subtitleSize,
+    double? speed,
+  }) => AppPrefs(
     stepSeconds: stepSeconds ?? this.stepSeconds,
     subtitleSize: subtitleSize ?? this.subtitleSize,
+    speed: speed ?? this.speed,
   );
 
   Map<String, Object?> toJson() => {
     'stepSeconds': stepSeconds,
     'subtitleSize': subtitleSize.name,
+    'speed': speed,
   };
 
   factory AppPrefs.fromJson(Object? json) {
@@ -39,6 +50,7 @@ class AppPrefs {
     return AppPrefs(
       stepSeconds: step is int ? step.clamp(1, 10) : 1,
       subtitleSize: _sizeByName(json['subtitleSize']),
+      speed: speedFromJson(json['speed']),
     );
   }
 
@@ -46,10 +58,11 @@ class AppPrefs {
   bool operator ==(Object other) =>
       other is AppPrefs &&
       other.stepSeconds == stepSeconds &&
-      other.subtitleSize == subtitleSize;
+      other.subtitleSize == subtitleSize &&
+      other.speed == speed;
 
   @override
-  int get hashCode => Object.hash(stepSeconds, subtitleSize);
+  int get hashCode => Object.hash(stepSeconds, subtitleSize, speed);
 }
 
 class VideoPrefs {

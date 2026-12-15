@@ -52,12 +52,15 @@ class PlayerService {
   /// 라이브러리 버전이 바뀌거나 아이폰에서 기본값이 다를 수 있어 **우리가 직접 다시 건다.**
   /// - `hr-seek=yes`: 모든 이동을 정확 탐색으로 (키프레임으로 튀지 않음, D-004)
   /// - `hr-seek-framedrop=no`: 정확 탐색 중 프레임을 건너뛰지 않아 도착 장면이 정확
+  /// - `audio-pitch-correction=yes`: 빠르게 틀어도 목소리 높이 그대로 (F8-2). mpv 기본값도 켜짐이지만
+  ///   같은 이유로 직접 건다.
   Future<void> _ensureConfigured() async {
     if (_configured) return;
     final platform = _player.platform;
     if (platform is NativePlayer) {
       await platform.setProperty('hr-seek', 'yes');
       await platform.setProperty('hr-seek-framedrop', 'no');
+      await platform.setProperty('audio-pitch-correction', 'yes');
     }
     _configured = true;
   }
@@ -86,6 +89,13 @@ class PlayerService {
   }
 
   Future<void> playOrPause() => _player.playOrPause();
+
+  /// 재생 속도 (F8). 1·1.5·2·2.5·3배만 쓴다 (D-006, common/playback_speed.dart).
+  ///
+  /// media_kit 기본 설정(pitch 조절 끔)에서는 mpv의 `speed`를 바꾸고, 위에서 건
+  /// `audio-pitch-correction=yes` 덕에 목소리 높이가 그대로다.
+  /// 재생 화면마다 엔진을 새로 만들므로, 화면이 열릴 때 저장된 속도를 다시 건다.
+  Future<void> setRate(double rate) => _player.setRate(rate);
 
   /// 절대 위치로 이동. media_kit은 mpv에 `seek <초> absolute`를 보내고,
   /// 위에서 건 `hr-seek=yes` 때문에 항상 정확 탐색이 된다.

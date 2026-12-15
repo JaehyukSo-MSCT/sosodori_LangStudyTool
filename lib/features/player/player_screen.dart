@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:flutter/services.dart';
 
+import '../../common/playback_speed.dart';
 import '../../common/recent_videos.dart';
 import '../../common/saved_settings.dart';
 import '../../common/time_format.dart';
@@ -29,7 +30,7 @@ const String kSampleVideoUrl =
 /// S2 재생 화면 (F1 뼈대 + F2 영상 열기 + F4 정확 이동 + F5·F6 자막 + F9 값 저장·이어 보기).
 /// 영상 + 재생/일시정지 + 0.1초 시간 표시 + 되감기·앞으로 + 이동 간격 고르기 + 두 번 톡톡
 /// + 자막 표시·[CC] 켜기/끄기·자막 판(파일·언어·글자 크기·싱크).
-/// 나머지 버튼(←·⋮·A-B·속도)과 버튼 숨기기는 F3·F5~F8에서 SCREENS.md S2대로 채운다.
+/// + 속도(F8). 나머지 버튼(←·⋮·A-B)과 버튼 숨기기는 F3·F7에서 SCREENS.md S2대로 채운다.
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({
     super.key,
@@ -64,6 +65,9 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// 이동 간격(초). 되감기·앞으로가 같은 값을 쓴다 (D-011). 앱 전체 값으로 저장 (F9-3).
   late int _stepSeconds;
 
+  /// 재생 속도 1·1.5·2·2.5·3배 (F8). 앱 전체 값으로 저장 (F8-4·F9-3, D-013).
+  late double _speed;
+
   /// 자막 설정: 켜짐·언어·글자 크기·싱크 (F5·F6). 값은 여기 한 곳에만 있다.
   /// 글자 크기는 앱 전체, 나머지는 영상마다 저장한다 (F9-2·F9-3, D-019).
   late SubtitleSettings _subtitles;
@@ -84,6 +88,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     final AppPrefs app = widget.store.app;
     final VideoPrefs video = widget.store.video(widget.uri);
     _stepSeconds = app.stepSeconds;
+    _speed = app.speed;
     _subtitles = SubtitleSettings(
       enabled: video.subtitlesEnabled,
       size: app.subtitleSize,
@@ -102,7 +107,10 @@ class _PlayerScreenState extends State<PlayerScreen>
         Duration.zero;
     _resumeFrom = resumeFrom > Duration.zero ? resumeFrom : null;
     widget.store.markOpened(widget.uri, widget.title);
-    _service.open(widget.uri, start: resumeFrom);
+    // 속도를 먼저 걸고 연다 — 열자마자 잠깐 1배로 나오지 않게 (F8-4 마지막 속도 기억).
+    _service
+        .setRate(_speed)
+        .whenComplete(() => _service.open(widget.uri, start: resumeFrom));
     _playingSub = _service.playingStream.listen((playing) {
       if (!playing) _savePosition(); // 일시정지하면 바로 저장
     });
@@ -230,7 +238,11 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// 앱 전체 값 저장 (F9-3).
   void _saveAppPrefs() {
     widget.store.saveApp(
-      AppPrefs(stepSeconds: _stepSeconds, subtitleSize: _subtitles.size),
+      AppPrefs(
+        stepSeconds: _stepSeconds,
+        subtitleSize: _subtitles.size,
+        speed: _speed,
+      ),
     );
   }
 
@@ -298,6 +310,31 @@ class _PlayerScreenState extends State<PlayerScreen>
       onPickFile: _pickSubtitleFile,
     );
     if (mounted) setState(() => _subtitlePanelOpen = false);
+  }
+
+  /// 속도 바꾸기 — [속도] 한 번 누르기(다음 속도)와 길게 눌러 고르기가 모두 여기로 온다.
+  /// 화면 가운데 `1.5배`를 잠깐 보여 준다 (UIUX 4장).
+  void _setSpeed(double next) {
+    setState(() => _speed = next);
+    _showFlash(formatSpeed(next));
+    _service.setRate(next);
+    _saveAppPrefs();
+  }
+
+  /// [속도] 한 번 = 다음 속도, 3배 다음은 1배 (F8-1, D-013).
+  void _cycleSpeed() {
+    HapticFeedback.lightImpact();
+    _setSpeed(nextSpeed(_speed));
+  }
+
+  /// [속도] 길게 누르기 = S2-d 속도 고르기.
+  Future<void> _pickSpeed() async {
+    final double? picked = await showModalBottomSheet<double>(
+      context: context,
+      backgroundColor: const Color(0xFF202020),
+      builder: (context) => _SpeedPicker(current: _speed),
+    );
+    if (picked != null && picked != _speed) _setSpeed(picked);
   }
 
   Future<void> _pickStep() async {
@@ -371,12 +408,20 @@ class _PlayerScreenState extends State<PlayerScreen>
               stepSeconds: _stepSeconds,
               onSeek: _seekStep,
             ),
-            // 세로 2줄 (SCREENS S2 세로): [자막] [간격]. 속도·A-B는 F8·F7에서 이 줄에 더한다.
+            // 세로 2줄 (SCREENS S2 세로): [속도] [자막] [간격]. A-B는 F7에서 이 줄에 더한다.
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
+                  _PillButton(
+                    label: formatSpeed(_speed),
+                    // 1배가 아니면 노란 채움 — "지금 빠르게 듣는 중"이 늘 보이게 (UIUX 원칙 2·8장).
+                    highlighted: _speed != 1.0,
+                    onPressed: _cycleSpeed,
+                    onLongPress: _pickSpeed,
+                  ),
+                  const SizedBox(width: 12),
                   _PillButton(
                     // 싱크가 0이 아니면 값을 늘 보여 준다 (F6-4): `자막 +1.2초`.
                     label: _subtitles.offset == Duration.zero
@@ -627,19 +672,31 @@ class _SeekButton extends StatelessWidget {
 
 /// 작은 알약 모양 버튼 (예: [간격 1초]). 48dp 이상 (UIUX 2장).
 class _PillButton extends StatelessWidget {
-  const _PillButton({required this.label, required this.onPressed});
+  const _PillButton({
+    required this.label,
+    required this.onPressed,
+    this.onLongPress,
+    this.highlighted = false,
+  });
 
   final String label;
   final VoidCallback onPressed;
+  final VoidCallback? onLongPress;
+
+  /// 켜진 상태(1배가 아닌 속도 등)면 강조색으로 채운다 (UIUX 8장, D-013).
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context) {
+    final Color accent = Theme.of(context).colorScheme.primary;
     return OutlinedButton(
       onPressed: onPressed,
+      onLongPress: onLongPress,
       style: OutlinedButton.styleFrom(
-        foregroundColor: Colors.white,
+        foregroundColor: highlighted ? Colors.black : Colors.white,
+        backgroundColor: highlighted ? accent : null,
         minimumSize: const Size(96, 48),
-        side: const BorderSide(color: Colors.white38),
+        side: BorderSide(color: highlighted ? accent : Colors.white38),
       ),
       child: Text(label, style: const TextStyle(fontSize: 16)),
     );
@@ -701,6 +758,62 @@ class _StepPicker extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             const Text('초', style: TextStyle(color: Colors.white70)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// S2-d 속도 고르기: 1·1.5·2·2.5·3배 한 줄, 누르면 바로 적용·닫힘, 지금 값은 강조색.
+class _SpeedPicker extends StatelessWidget {
+  const _SpeedPicker({required this.current});
+
+  final double current;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color accent = Theme.of(context).colorScheme.primary;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              '재생 속도',
+              style: TextStyle(color: Colors.white, fontSize: 18),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                for (final double s in kPlaybackSpeeds)
+                  SizedBox(
+                    width: 68,
+                    height: 56,
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.of(context).pop(s),
+                      style: OutlinedButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        backgroundColor: s == current ? accent : null,
+                        foregroundColor: s == current
+                            ? Colors.black
+                            : Colors.white,
+                        side: BorderSide(
+                          color: s == current ? accent : Colors.white38,
+                        ),
+                      ),
+                      child: Text(
+                        formatSpeed(s),
+                        style: const TextStyle(fontSize: 16),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ],
         ),
       ),
