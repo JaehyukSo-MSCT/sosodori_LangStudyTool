@@ -28,10 +28,7 @@ void main() {
         AppPrefs.fromJson({'stepSeconds': 99, 'subtitleSize': '없는크기'}),
         const AppPrefs(stepSeconds: 10),
       );
-      expect(
-        AppPrefs.fromJson({'stepSeconds': 'x'}),
-        const AppPrefs(),
-      );
+      expect(AppPrefs.fromJson({'stepSeconds': 'x'}), const AppPrefs());
       expect(AppPrefs.fromJson('문자열'), const AppPrefs());
     });
   });

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:flutter/services.dart';
 
+import '../../common/recent_videos.dart';
 import '../../common/saved_settings.dart';
 import '../../common/time_format.dart';
 import '../../services/file_service.dart';
@@ -25,7 +26,7 @@ import 'subtitles/subtitle_track.dart';
 const String kSampleVideoUrl =
     'https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4';
 
-/// S2 재생 화면 (F1 뼈대 + F2 영상 열기 + F4 정확 이동 + F5·F6 자막 + F9 값 저장).
+/// S2 재생 화면 (F1 뼈대 + F2 영상 열기 + F4 정확 이동 + F5·F6 자막 + F9 값 저장·이어 보기).
 /// 영상 + 재생/일시정지 + 0.1초 시간 표시 + 되감기·앞으로 + 이동 간격 고르기 + 두 번 톡톡
 /// + 자막 표시·[CC] 켜기/끄기·자막 판(파일·언어·글자 크기·싱크).
 /// 나머지 버튼(←·⋮·A-B·속도)과 버튼 숨기기는 F3·F5~F8에서 SCREENS.md S2대로 채운다.
@@ -54,7 +55,8 @@ class PlayerScreen extends StatefulWidget {
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
-class _PlayerScreenState extends State<PlayerScreen> {
+class _PlayerScreenState extends State<PlayerScreen>
+    with WidgetsBindingObserver {
   final PlayerService _service = PlayerService();
 
   static const FileService _files = FileService();
@@ -94,7 +96,49 @@ class _PlayerScreenState extends State<PlayerScreen> {
     } else if (video.subtitleUri != null) {
       _restoreSubtitle(video);
     }
-    _service.open(widget.uri);
+    // 이어 보기 (F9-1): 전에 본 영상이면 마지막 위치부터. 다 봤으면 처음부터.
+    final Duration resumeFrom =
+        RecentVideos.find(widget.store.recent, widget.uri)?.resumePosition ??
+        Duration.zero;
+    _resumeFrom = resumeFrom > Duration.zero ? resumeFrom : null;
+    widget.store.markOpened(widget.uri, widget.title);
+    _service.open(widget.uri, start: resumeFrom);
+    _playingSub = _service.playingStream.listen((playing) {
+      if (!playing) _savePosition(); // 일시정지하면 바로 저장
+    });
+    // 재생 중에는 몇 초마다 저장 — 앱이 갑자기 꺼져도 위치가 거의 남는다 (F9-5).
+    _positionTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => _savePosition(),
+    );
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// 이어 볼 위치. 영상이 그 위치에 도착하기 전에는 위치를 저장하지 않는다 —
+  /// 여는 동안 잠깐 나오는 0초가 저장된 위치를 덮어쓰면 이어 보기가 사라지기 때문.
+  /// 도착했거나 사용자가 직접 움직이면 null.
+  Duration? _resumeFrom;
+
+  StreamSubscription<bool>? _playingSub;
+  Timer? _positionTimer;
+
+  /// 마지막 위치 저장 (F9-1·F9-5).
+  void _savePosition() {
+    final Duration position = _service.position;
+    final Duration duration = _service.duration;
+    if (duration <= Duration.zero) return; // 아직 영상을 다 열지 못함
+    final Duration? resumeFrom = _resumeFrom;
+    if (resumeFrom != null) {
+      if (position < resumeFrom - const Duration(seconds: 2)) return;
+      _resumeFrom = null;
+    }
+    widget.store.savePosition(widget.uri, position, duration);
+  }
+
+  /// 홈 버튼·다른 앱으로 나갈 때도 저장 — 그 뒤 폰이 앱을 정리해 버려도 위치가 남게.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _savePosition();
   }
 
   /// 전에 이 영상에 골라 둔 자막 파일을 다시 읽는다 (F9-2).
@@ -192,6 +236,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _savePosition(); // 홈으로 돌아갈 때 — 엔진을 닫기 전에 위치를 읽어 둔다
+    _positionTimer?.cancel();
+    _playingSub?.cancel();
     _flashTimer?.cancel();
     _service.dispose();
     super.dispose();
@@ -202,6 +250,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // 누름 반응: 아주 짧은 진동 — 화면을 안 봐도 눌렸는지 알게 (UIUX 2장, D-013).
     // TODO(F9·S3): 설정에서 진동 끄기.
     HapticFeedback.lightImpact();
+    _resumeFrom = null; // 사용자가 직접 움직였으면 그 위치를 저장해도 된다
     _service.seekStep(
       step: Duration(seconds: _stepSeconds),
       forward: forward,

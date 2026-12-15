@@ -18,7 +18,7 @@ import io.flutter.plugin.common.MethodChannel
  * 그 주소를 바로 연다.
  *
  * 고른 파일은 "계속 읽기 권한"(persistable permission)을 받아 둔다 — 앱을 껐다 켜도
- * 같은 주소로 다시 열 수 있어야 영상마다 저장한 자막 파일을 되살리고, 나중에 최근 목록(F2-3)도 만든다.
+ * 같은 주소로 다시 열 수 있어야 영상마다 저장한 자막 파일을 되살리고, 최근 목록(F2-3)에서 영상을 다시 연다.
  */
 class MainActivity : FlutterActivity() {
     private val channelName = "langstudytool/files"
@@ -47,6 +47,7 @@ class MainActivity : FlutterActivity() {
             // 자막(SMI·SRT·ASS…)은 형식 이름이 정해져 있지 않아 모든 파일을 보여 준다.
             "pickSubtitle" -> openPicker(result, null)
             "readBytes" -> readBytes(call.argument<String>("uri"), result)
+            "canOpenAll" -> canOpenAll(call.argument<List<String>>("uris"), result)
             else -> result.notImplemented()
         }
     }
@@ -142,6 +143,28 @@ class MainActivity : FlutterActivity() {
             } catch (e: Exception) {
                 runOnUiThread { result.error("read_failed", "파일을 읽을 수 없습니다", e.message) }
             }
+        }.start()
+    }
+
+    /**
+     * 최근 목록 카드마다 "파일이 아직 열리는지" 확인한다 (S1: 지워졌거나 옮겨진 파일은 흐리게).
+     * 실제로 열어 보고 바로 닫는다 — 이름만 조회하면 권한이 풀린 파일도 있는 것처럼 보일 수 있어서.
+     * 카드가 많으면 시간이 걸릴 수 있어 화면 일(UI 스레드)과 따로 돌린다.
+     */
+    private fun canOpenAll(uris: List<String>?, result: MethodChannel.Result) {
+        if (uris == null) {
+            result.error("bad_args", "주소가 없습니다", null)
+            return
+        }
+        Thread {
+            val answers = uris.map { text ->
+                try {
+                    contentResolver.openFileDescriptor(Uri.parse(text), "r")?.use { true } ?: false
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            runOnUiThread { result.success(answers) }
         }.start()
     }
 }

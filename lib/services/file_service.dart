@@ -39,6 +39,27 @@ class FileService {
     return bytes;
   }
 
+  /// 주소마다 "아직 열리는지" (최근 목록 카드용). 순서는 [uris]와 같다.
+  /// 파일이 지워졌거나 옮겨졌거나 읽기 권한이 풀렸으면 false.
+  /// `content://`가 아닌 주소(개발용 인터넷 시험 영상)는 확인하지 않고 true.
+  Future<List<bool>> canOpenAll(List<String> uris) async {
+    final List<String> local = [
+      for (final String u in uris)
+        if (u.startsWith('content://')) u,
+    ];
+    if (local.isEmpty) return [for (final _ in uris) true];
+    _checkPlatform();
+    final List<Object?>? answers = await _channel.invokeListMethod<Object?>(
+      'canOpenAll',
+      {'uris': local},
+    );
+    final Map<String, bool> byUri = {
+      for (int i = 0; i < local.length; i++)
+        local[i]: answers != null && i < answers.length && answers[i] == true,
+    };
+    return [for (final String u in uris) byUri[u] ?? true];
+  }
+
   Future<PickedFile?> _pick(String method) async {
     _checkPlatform();
     final Map<Object?, Object?>? m = await _channel

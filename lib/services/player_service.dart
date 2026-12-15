@@ -62,11 +62,27 @@ class PlayerService {
     _configured = true;
   }
 
-  /// 영상을 열고 바로 재생한다.
-  Future<void> open(String uri) async {
+  /// 영상을 열고 바로 재생한다. [start]가 있으면 거기부터 (이어 보기, F9-1).
+  ///
+  /// 영상 길이가 알려지면(= 열기가 끝나면) [start]로 정확 탐색한다.
+  /// media_kit의 `Media(start:)`(mpv 시작 위치)를 먼저 써 봤지만, 가상 폰에서 `content://`
+  /// 영상이 0초부터 재생돼서(2026-12-15 확인) 확실한 이 방법으로 바꿨다.
+  /// 처음 한순간 0초 장면이 보일 수 있다.
+  Future<void> open(String uri, {Duration start = Duration.zero}) async {
     await _ensureConfigured();
     _seekTarget.clear();
     await _player.open(Media(uri));
+    if (start <= Duration.zero) return;
+    if (duration <= Duration.zero) {
+      try {
+        await _player.stream.duration
+            .firstWhere((d) => d > Duration.zero)
+            .timeout(const Duration(seconds: 15));
+      } on Object {
+        return; // 못 열었거나 너무 오래 걸리면 처음부터
+      }
+    }
+    await seekTo(start < duration ? start : Duration.zero);
   }
 
   Future<void> playOrPause() => _player.playOrPause();
