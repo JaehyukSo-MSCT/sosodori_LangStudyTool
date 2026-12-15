@@ -90,6 +90,9 @@ class PlayerService {
 
   Future<void> playOrPause() => _player.playOrPause();
 
+  /// 재생 시작. 영상 끝에서 멈춘 뒤에도 다시 재생된다.
+  Future<void> play() => _player.play();
+
   /// 재생 속도 (F8). 1·1.5·2·2.5·3배만 쓴다 (D-006, common/playback_speed.dart).
   ///
   /// media_kit 기본 설정(pitch 조절 끔)에서는 mpv의 `speed`를 바꾸고, 위에서 건
@@ -102,6 +105,13 @@ class PlayerService {
   Future<void> seekTo(Duration position) => _player.seek(position);
 
   final SeekTarget _seekTarget = SeekTarget();
+
+  /// 구간 반복으로 A로 돌아갈 때 (F7). 되감기·앞으로의 "마지막 목표 위치"를 버리고 이동한다 —
+  /// 반복으로 위치가 바뀐 뒤 되감기를 누르면, 반복 전 목표가 아니라 A 근처에서 계산돼야 해서.
+  Future<void> jumpTo(Duration position) {
+    _seekTarget.clear();
+    return seekTo(position);
+  }
 
   /// 되감기·앞으로 한 번 (버튼·두 번 톡톡 공통, F4).
   ///

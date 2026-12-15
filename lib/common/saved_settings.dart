@@ -2,7 +2,7 @@
 ///
 /// 두 묶음으로 나눈다 (FEATURES F9-2·F9-3):
 /// - [AppPrefs] **앱 전체**: 이동 간격 · 자막 글자 크기 · 재생 속도. 어떤 영상을 열어도 같다.
-/// - [VideoPrefs] **영상마다**: 자막 켜짐 · 언어 · 싱크 · 고른 자막 파일.
+/// - [VideoPrefs] **영상마다**: 자막 켜짐 · 언어 · 싱크 · 고른 자막 파일 · 구간 반복.
 ///   처음 여는 영상은 처음값으로 시작하고, 전에 본 영상을 다시 열면 그 영상의 값이 돌아온다
 ///   (대표 결정 2026-12-14).
 ///
@@ -12,6 +12,7 @@
 library;
 
 import '../features/player/subtitles/subtitle_settings.dart';
+import '../features/player/loop/ab_loop.dart';
 import 'playback_speed.dart';
 
 class AppPrefs {
@@ -72,6 +73,7 @@ class VideoPrefs {
     this.offset = Duration.zero,
     this.subtitleUri,
     this.subtitleName,
+    this.loop = const AbLoop(),
   });
 
   final bool subtitlesEnabled;
@@ -86,18 +88,23 @@ class VideoPrefs {
   final String? subtitleUri;
   final String? subtitleName;
 
+  /// 구간 반복 A·B·켜짐·횟수 (F7-10). 몇 번째 듣는 중인지는 남기지 않는다.
+  final AbLoop loop;
+
   VideoPrefs copyWith({
     bool? subtitlesEnabled,
     int? trackIndex,
     Duration? offset,
     String? subtitleUri,
     String? subtitleName,
+    AbLoop? loop,
   }) => VideoPrefs(
     subtitlesEnabled: subtitlesEnabled ?? this.subtitlesEnabled,
     trackIndex: trackIndex ?? this.trackIndex,
     offset: offset ?? this.offset,
     subtitleUri: subtitleUri ?? this.subtitleUri,
     subtitleName: subtitleName ?? this.subtitleName,
+    loop: loop ?? this.loop,
   );
 
   Map<String, Object?> toJson() => {
@@ -106,6 +113,7 @@ class VideoPrefs {
     'offsetMs': offset.inMilliseconds,
     if (subtitleUri != null) 'subtitleUri': subtitleUri,
     if (subtitleName != null) 'subtitleName': subtitleName,
+    'loop': loop.toJson(),
   };
 
   factory VideoPrefs.fromJson(Object? json) {
@@ -125,6 +133,7 @@ class VideoPrefs {
       offset: offset,
       subtitleUri: uri is String ? uri : null,
       subtitleName: name is String ? name : null,
+      loop: AbLoop.fromJson(json['loop']),
     );
   }
 
@@ -135,7 +144,8 @@ class VideoPrefs {
       other.trackIndex == trackIndex &&
       other.offset == offset &&
       other.subtitleUri == subtitleUri &&
-      other.subtitleName == subtitleName;
+      other.subtitleName == subtitleName &&
+      other.loop == loop;
 
   @override
   int get hashCode => Object.hash(
@@ -144,6 +154,7 @@ class VideoPrefs {
     offset,
     subtitleUri,
     subtitleName,
+    loop,
   );
 }
 

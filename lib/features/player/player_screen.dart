@@ -11,6 +11,8 @@ import '../../common/time_format.dart';
 import '../../services/file_service.dart';
 import '../../services/player_service.dart';
 import '../../services/settings_store.dart';
+import 'loop/ab_loop.dart';
+import 'loop/loop_panel.dart';
 import 'subtitles/sample_subtitle.dart';
 import 'subtitles/subtitle_layer.dart';
 import 'subtitles/subtitle_loader.dart';
@@ -89,6 +91,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     final VideoPrefs video = widget.store.video(widget.uri);
     _stepSeconds = app.stepSeconds;
     _speed = app.speed;
+    _loop = video.loop;
     _subtitles = SubtitleSettings(
       enabled: video.subtitlesEnabled,
       size: app.subtitleSize,
@@ -119,7 +122,98 @@ class _PlayerScreenState extends State<PlayerScreen>
       const Duration(seconds: 5),
       (_) => _savePosition(),
     );
+    // 구간 반복 (F7): 위치가 들어올 때마다 "B를 지나갔는지" 본다.
+    _loopSub = _service.positionStream.listen(_onPositionForLoop);
     WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// 구간 반복 A·B·켜짐·횟수 (F7). 영상마다 저장 (F7-10).
+  late AbLoop _loop;
+  StreamSubscription<Duration>? _loopSub;
+  Duration _lastPosition = Duration.zero;
+
+  void _onPositionForLoop(Duration current) {
+    final Duration previous = _lastPosition;
+    _lastPosition = current;
+    final LoopStep step = _loop.onPosition(
+      previous: previous,
+      current: current,
+    );
+    switch (step) {
+      case LoopNothing():
+        return;
+      case LoopJumpToA(:final AbLoop loop):
+        // A로 돌아갈 때는 아무것도 띄우지 않는다 — 듣기를 방해하지 않게 (UIUX 4장).
+        _lastPosition = loop.a!;
+        _service.jumpTo(loop.a!);
+        setState(() => _loop = loop);
+      case LoopFinished(:final AbLoop loop):
+        // 정한 횟수를 다 들음 → 반복을 끄고 그대로 이어서 재생 (D-014).
+        setState(() => _loop = loop);
+        _saveVideoPrefs();
+    }
+  }
+
+  /// 구간 값이 바뀔 때 — [A-B] 버튼과 구간 반복 판이 모두 여기로 온다.
+  /// 반복이 새로 켜지면 A로 가서 첫 번째 듣기를 시작한다 (F7-2).
+  void _setLoop(AbLoop next) {
+    final bool startNow = next.enabled && !_loop.enabled;
+    setState(() => _loop = next);
+    if (startNow) {
+      _lastPosition = next.a!;
+      // 반복을 켜는 건 "이 구간을 듣겠다"는 뜻 — 멈춰 있거나 영상 끝에서 섰어도 재생한다.
+      _service.jumpTo(next.a!).whenComplete(_service.play);
+    }
+    _saveVideoPrefs();
+  }
+
+  /// [A-B] 한 번 = A → B(바로 반복) → 해제 (D-013).
+  void _quickLoop() {
+    HapticFeedback.lightImpact();
+    final Duration position = _service.position;
+    final Duration total = _service.duration;
+    final Object result = _loop.quickPress(position, duration: total);
+    if (result is LoopError) {
+      _showFlash(result.message);
+      return;
+    }
+    final AbLoop next = result as AbLoop;
+    switch (_loop.nextQuickAction) {
+      case QuickAction.setA:
+        _showFlash('A ${formatPlayTime(next.a!, total: total)}');
+      case QuickAction.setB:
+        _showFlash('B ${formatPlayTime(next.b!, total: total)}');
+      case QuickAction.clear:
+        _showFlash('구간 해제');
+    }
+    _setLoop(next);
+  }
+
+  /// [A-B] 길게 누르기 = S2-b 구간 반복 판.
+  Future<void> _openLoopPanel() async {
+    await showLoopPanel(
+      context: context,
+      loop: () => _loop,
+      position: () => _service.position,
+      duration: () => _service.duration,
+      onChanged: _setLoop,
+    );
+  }
+
+  /// [A-B] 버튼 글자: 지금 상태와 다음에 누르면 할 일이 보이게.
+  String get _loopLabel {
+    if (_loop.enabled) {
+      final int? times = _loop.count.times;
+      return times == null ? '반복 중' : '반복 ${_loop.heard}/$times';
+    }
+    switch (_loop.nextQuickAction) {
+      case QuickAction.setA:
+        return 'A-B';
+      case QuickAction.setB:
+        return 'B 지정';
+      case QuickAction.clear:
+        return 'A-B 꺼짐';
+    }
   }
 
   /// 이어 볼 위치. 영상이 그 위치에 도착하기 전에는 위치를 저장하지 않는다 —
@@ -231,6 +325,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         offset: _subtitles.offset,
         subtitleUri: _subtitleUri,
         subtitleName: _subtitleUri == null ? null : _subtitleName,
+        loop: _loop,
       ),
     );
   }
@@ -252,6 +347,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _savePosition(); // 홈으로 돌아갈 때 — 엔진을 닫기 전에 위치를 읽어 둔다
     _positionTimer?.cancel();
     _playingSub?.cancel();
+    _loopSub?.cancel();
     _flashTimer?.cancel();
     _service.dispose();
     super.dispose();
@@ -403,35 +499,52 @@ class _PlayerScreenState extends State<PlayerScreen>
               ),
             ),
             _TimeRow(service: _service),
+            // 진행 막대 + A~B 구간 색 (F7-8). 지금은 보기만 — 끌어서 이동은 F3-2에서.
+            _ProgressBar(service: _service, loop: _loop),
             _SeekRow(
               service: _service,
               stepSeconds: _stepSeconds,
               onSeek: _seekStep,
             ),
-            // 세로 2줄 (SCREENS S2 세로): [속도] [자막] [간격]. A-B는 F7에서 이 줄에 더한다.
+            // 세로 2줄 (SCREENS S2 세로): [속도] [자막] [A-B] [간격].
+            // 좁은 폰에서 넘치지 않게 줄 전체를 필요하면 살짝 줄인다.
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  _PillButton(
-                    label: formatSpeed(_speed),
-                    // 1배가 아니면 노란 채움 — "지금 빠르게 듣는 중"이 늘 보이게 (UIUX 원칙 2·8장).
-                    highlighted: _speed != 1.0,
-                    onPressed: _cycleSpeed,
-                    onLongPress: _pickSpeed,
-                  ),
-                  const SizedBox(width: 12),
-                  _PillButton(
-                    // 싱크가 0이 아니면 값을 늘 보여 준다 (F6-4): `자막 +1.2초`.
-                    label: _subtitles.offset == Duration.zero
-                        ? '자막'
-                        : '자막 ${formatSubtitleOffset(_subtitles.offset)}',
-                    onPressed: _openSubtitlePanel,
-                  ),
-                  const SizedBox(width: 12),
-                  _PillButton(label: '간격 $_stepSeconds초', onPressed: _pickStep),
-                ],
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _PillButton(
+                      label: formatSpeed(_speed),
+                      // 1배가 아니면 노란 채움 — "지금 빠르게 듣는 중"이 늘 보이게 (UIUX 원칙 2·8장).
+                      highlighted: _speed != 1.0,
+                      onPressed: _cycleSpeed,
+                      onLongPress: _pickSpeed,
+                    ),
+                    const SizedBox(width: 8),
+                    _PillButton(
+                      // 싱크가 0이 아니면 값을 늘 보여 준다 (F6-4): `자막 +1.2초`.
+                      label: _subtitles.offset == Duration.zero
+                          ? '자막'
+                          : '자막 ${formatSubtitleOffset(_subtitles.offset)}',
+                      onPressed: _openSubtitlePanel,
+                    ),
+                    const SizedBox(width: 8),
+                    _PillButton(
+                      label: _loopLabel,
+                      // 반복 중이면 노란 채움 (D-013).
+                      highlighted: _loop.enabled,
+                      onPressed: _quickLoop,
+                      onLongPress: _openLoopPanel,
+                    ),
+                    const SizedBox(width: 8),
+                    _PillButton(
+                      label: '간격 $_stepSeconds초',
+                      onPressed: _pickStep,
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
@@ -695,7 +808,8 @@ class _PillButton extends StatelessWidget {
       style: OutlinedButton.styleFrom(
         foregroundColor: highlighted ? Colors.black : Colors.white,
         backgroundColor: highlighted ? accent : null,
-        minimumSize: const Size(96, 48),
+        minimumSize: const Size(80, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
         side: BorderSide(color: highlighted ? accent : Colors.white38),
       ),
       child: Text(label, style: const TextStyle(fontSize: 16)),
@@ -819,4 +933,108 @@ class _SpeedPicker extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 진행 막대 (SCREENS S2): 본 부분 + **A~B 구간을 노란 띠로** (F7-8).
+/// 지금은 보기만 한다 — 끌어서 정확 이동(F3-2)은 다음에. 손가락 입력을 받지 않는다.
+class _ProgressBar extends StatelessWidget {
+  const _ProgressBar({required this.service, required this.loop});
+
+  final PlayerService service;
+  final AbLoop loop;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color accent = Theme.of(context).colorScheme.primary;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 10, 24, 2),
+      child: StreamBuilder<Duration>(
+        stream: service.positionStream,
+        initialData: service.position,
+        builder: (context, snapshot) => CustomPaint(
+          size: const Size(double.infinity, 14),
+          painter: _ProgressPainter(
+            position: snapshot.data ?? Duration.zero,
+            total: service.duration,
+            a: loop.a,
+            b: loop.b,
+            loopOn: loop.enabled,
+            accent: accent,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProgressPainter extends CustomPainter {
+  _ProgressPainter({
+    required this.position,
+    required this.total,
+    required this.a,
+    required this.b,
+    required this.loopOn,
+    required this.accent,
+  });
+
+  final Duration position;
+  final Duration total;
+  final Duration? a;
+  final Duration? b;
+  final bool loopOn;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double mid = size.height / 2;
+    final Paint track = Paint()
+      ..color = Colors.white24
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(Offset(0, mid), Offset(size.width, mid), track);
+    if (total <= Duration.zero) return;
+
+    double x(Duration d) =>
+        (d.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0) * size.width;
+
+    // A~B 띠: 반복 중이면 진한 노랑, 꺼져 있으면 흐린 노랑. A만 있으면 A에 세로 표시만.
+    final Duration? start = a;
+    final Duration? end = b;
+    if (start != null && end != null) {
+      final Paint band = Paint()
+        ..color = loopOn ? accent : accent.withValues(alpha: 0.4);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTRB(x(start), mid - 6, x(end), mid + 6),
+          const Radius.circular(3),
+        ),
+        band,
+      );
+    } else if (start != null) {
+      final Paint mark = Paint()
+        ..color = accent
+        ..strokeWidth = 3;
+      canvas.drawLine(
+        Offset(x(start), mid - 7),
+        Offset(x(start), mid + 7),
+        mark,
+      );
+    }
+
+    // 지금 위치: 흰 점.
+    canvas.drawCircle(
+      Offset(x(position), mid),
+      6,
+      Paint()..color = Colors.white,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ProgressPainter old) =>
+      old.position != position ||
+      old.total != total ||
+      old.a != a ||
+      old.b != b ||
+      old.loopOn != loopOn ||
+      old.accent != accent;
 }
