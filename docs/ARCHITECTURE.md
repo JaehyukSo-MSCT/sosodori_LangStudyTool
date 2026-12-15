@@ -26,7 +26,7 @@
 
 ## 2. 폴더 계획
 
-> 2026-12-14 현재 만들어진 것: `main.dart`, `features/home/home_screen.dart`(S1, 영상 열기만), `services/file_service.dart`·`services/settings_store.dart`·`common/saved_settings.dart`(파일 고르기·저장), `test/saved_settings_test.dart`, `features/player/player_screen.dart`, `features/player/seek/seek_target.dart`, `services/player_service.dart`, `common/time_format.dart`, `test/time_format_test.dart`, `test/seek_target_test.dart`, `features/player/subtitles/`(문장 목록·SMI·SRT/VTT·ASS/SSA·SUB/TXT 읽기·인코딩 판별·화면 그리기·줄바꿈·자막 설정·자막 판·시험용 자막), `test/subtitles_test.dart`·`subtitle_formats_test.dart`·`subtitle_settings_test.dart`·`sample_subtitle_test.dart`·`line_break_test.dart` (F1 뼈대 + F4 정확 이동 + F5·F6 자막 대부분). 나머지는 계획.
+> 2026-12-15 현재 만들어진 것: `main.dart`, `features/home/home_screen.dart`(S1, 영상 열기·최근 목록), `services/file_service.dart`·`services/settings_store.dart`·`common/saved_settings.dart`·`common/recent_videos.dart`(파일 고르기·저장·최근 목록·이어 보기), `test/saved_settings_test.dart`·`test/recent_videos_test.dart`, `features/player/player_screen.dart`, `features/player/seek/seek_target.dart`, `services/player_service.dart`, `common/time_format.dart`, `test/time_format_test.dart`, `test/seek_target_test.dart`, `features/player/subtitles/`(문장 목록·SMI·SRT/VTT·ASS/SSA·SUB/TXT 읽기·인코딩 판별·화면 그리기·줄바꿈·자막 설정·자막 판·시험용 자막), `test/subtitles_test.dart`·`subtitle_formats_test.dart`·`subtitle_settings_test.dart`·`sample_subtitle_test.dart`·`line_break_test.dart` (F1 뼈대 + F4 정확 이동 + F5·F6 자막 대부분). 나머지는 계획.
 
 ```
 lib/
@@ -89,14 +89,20 @@ docs/                  문서
 - 저장 칸: `app` = 앱 전체 값(이동 간격·자막 글자 크기), `video:<영상 주소>` = 영상마다 값(자막 켜짐·언어 번호·싱크·자막 파일 주소/이름). 값은 JSON.
 - 값 모양과 JSON 읽기·쓰기는 `common/saved_settings.dart`(순수 Dart, `test/saved_settings_test.dart`). 읽을 때 망가진 칸은 그 칸만 처음값으로.
 - 재생 화면은 값이 바뀔 때마다 바로 저장한다 (저장 버튼 없음, 앱이 갑자기 꺼져도 남게).
-- 영상 구분 키 = 파일 고르기 창이 준 `content://` 주소. 파일을 옮기면 다른 영상으로 본다 (알아보기는 나중, D-015).
-- 아직: 마지막 위치(F9-1·F9-5), 최근 목록(F2-3).
+- 영상 구분 키 = 파일 고르기 창이 준 `content://` 주소. 파일을 옮기면 다른 영상으로 본다 (알아보기는 나중, D-015). 단, 가상 폰에서 같은 저장소 안 이름 바꾸기·폴더 옮기기(`mv`)는 안드로이드가 주소를 따라가 그대로 열렸다 (2026-12-15).
+- **최근 목록·마지막 위치** (F2-3·F2-4·F9-1·F9-5): 저장 칸 `recent` = `[{주소, 이름, 본 시각, 위치ms, 길이ms}]`, 최근 것이 앞, 최대 50개. 규칙(맨 앞 올리기·지우기·이어 볼 위치·망가진 줄 빼기)은 `common/recent_videos.dart`(순수 Dart, `test/recent_videos_test.dart`).
+  - 위치를 영상마다 자막 값(`video:`)이 아니라 목록에 둔 이유: 몇 초마다 바뀌고, 홈 카드가 위치·길이·날짜를 함께 보여 줘서.
+  - 재생 화면이 저장하는 때: 5초마다, 일시정지할 때, 홈/다른 앱으로 나갈 때(앱 상태 변화), 화면을 닫을 때.
+  - 이어 보기: 열 때 목록의 위치를 넘기고, `PlayerService.open(start:)`가 영상 길이가 알려지면 그 위치로 정확 탐색. media_kit `Media(start:)`는 가상 폰 `content://` 영상에서 듣지 않아 쓰지 않는다. 끝 5초 안까지 봤으면 처음부터.
+  - 여는 동안 잠깐 나오는 0초가 저장 위치를 덮어쓰지 않도록, 이어 볼 위치에 도착하기(또는 사용자가 직접 이동하기) 전에는 위치를 저장하지 않는다.
+  - 홈은 `SettingsStore.recentChanges`를 듣는다 — 뒤로 가기 때 홈이 먼저 보이고 마지막 저장은 그 뒤에 일어나기 때문.
+  - 파일이 아직 열리는지: `FileService.canOpenAll` → `MainActivity`의 `canOpenAll`(실제로 열어 보고 닫음, 따로 일하는 줄). 홈이 뜰 때·재생에서 돌아올 때·다른 앱에서 돌아올 때 확인.
 
 ### 3-6. 파일 고르기 (F2-1·F5-3, D-018)
-- 안드로이드: `MainActivity.kt`가 채널 `langstudytool/files`로 세 가지를 제공 — `pickVideo`(영상 형식만 보이게), `pickSubtitle`(모든 파일), `readBytes`(자막 내용 읽기, 20MB까지, 따로 일하는 줄에서).
+- 안드로이드: `MainActivity.kt`가 채널 `langstudytool/files`로 네 가지를 제공 — `pickVideo`(영상 형식만 보이게), `pickSubtitle`(모든 파일), `readBytes`(자막 내용 읽기, 20MB까지, 따로 일하는 줄에서), `canOpenAll`(최근 목록 카드마다 파일이 아직 열리는지).
 - 고른 파일은 복사하지 않고 `content://` 주소를 돌려준다. media_kit이 이 주소를 직접 연다. 고를 때 "계속 읽기 권한"(`takePersistableUriPermission`)을 받아 앱을 껐다 켜도 저장해 둔 자막 파일을 다시 읽는다.
 - 화면 쪽 창구: `services/file_service.dart` (`FileService`). 아이폰은 아직 없음 — 부르면 "안드로이드에서만" 오류.
-- 홈(`features/home/home_screen.dart`, S1)은 지금 [+ 영상 열기]만. 디버그 빌드에는 개발용 인터넷 시험 영상 버튼이 있다 (가상 폰에 영상이 없어서).
+- 홈(`features/home/home_screen.dart`, S1)은 [+ 영상 열기] + 최근 본 영상 카드(3-5). 디버그 빌드에는 개발용 인터넷 시험 영상 버튼이 있다 (가상 폰에 영상이 없어서).
 
 ## 4. 개발 환경
 
