@@ -1,7 +1,7 @@
 # 앱 구조 (개발자 인수인계용)
 
 > 앱이 어떤 부품으로 이루어져 있는지 적습니다. 지금은 **계획**이고, 코드를 만들면 실제와 같게 고칩니다.
-> 마지막 갱신: 2026-12-15 (구간 반복 추가)
+> 마지막 갱신: 2026-12-15 (열 수 없는 파일·재생 화면 마무리·같은 이름 자막 추가)
 
 ---
 
@@ -96,7 +96,7 @@ docs/                  문서
 
 ### 3-5. 저장 (F9, D-019)
 - `services/settings_store.dart`: `shared_preferences`의 "미리 읽어 두기"(`SharedPreferencesWithCache`) 방식. `main()`에서 앱이 뜨기 전에 한 번 모두 읽고, 화면에 넘긴다 — 재생 화면이 처음값으로 깜빡이지 않게.
-- 저장 칸: `app` = 앱 전체 값(이동 간격·자막 글자 크기·속도), `video:<영상 주소>` = 영상마다 값(자막 켜짐·언어 번호·싱크·자막 파일 주소/이름). 값은 JSON.
+- 저장 칸: `app` = 앱 전체 값(이동 간격·자막 글자 크기·속도), `video:<영상 주소>` = 영상마다 값(자막 켜짐·언어 번호·싱크·자막 파일 주소/이름·구간 반복), `subtitleFolders` = 같은 이름 자막을 찾을 허락 폴더 주소 목록(3-7). 값은 JSON.
 - 값 모양과 JSON 읽기·쓰기는 `common/saved_settings.dart`(순수 Dart, `test/saved_settings_test.dart`). 읽을 때 망가진 칸은 그 칸만 처음값으로.
 - 재생 화면은 값이 바뀔 때마다 바로 저장한다 (저장 버튼 없음, 앱이 갑자기 꺼져도 남게).
 - 영상 구분 키 = 파일 고르기 창이 준 `content://` 주소. 파일을 옮기면 다른 영상으로 본다 (알아보기는 나중, D-015). 단, 가상 폰에서 같은 저장소 안 이름 바꾸기·폴더 옮기기(`mv`)는 안드로이드가 주소를 따라가 그대로 열렸다 (2026-12-15).
@@ -109,10 +109,28 @@ docs/                  문서
   - 파일이 아직 열리는지: `FileService.canOpenAll` → `MainActivity`의 `canOpenAll`(실제로 열어 보고 닫음, 따로 일하는 줄). 홈이 뜰 때·재생에서 돌아올 때·다른 앱에서 돌아올 때 확인.
 
 ### 3-6. 파일 고르기 (F2-1·F5-3, D-018)
-- 안드로이드: `MainActivity.kt`가 채널 `langstudytool/files`로 네 가지를 제공 — `pickVideo`(영상 형식만 보이게), `pickSubtitle`(모든 파일), `readBytes`(자막 내용 읽기, 20MB까지, 따로 일하는 줄에서), `canOpenAll`(최근 목록 카드마다 파일이 아직 열리는지).
+- 안드로이드: `MainActivity.kt`가 채널 `langstudytool/files`로 여섯 가지를 제공 — `pickVideo`(영상 형식만 보이게), `pickSubtitle`(모든 파일), `readBytes`(자막 내용 읽기, 20MB까지, 따로 일하는 줄에서), `canOpenAll`(최근 목록 카드마다 파일이 아직 열리는지), `pickFolder`·`listSubtitleFiles`(3-7).
 - 고른 파일은 복사하지 않고 `content://` 주소를 돌려준다. media_kit이 이 주소를 직접 연다. 고를 때 "계속 읽기 권한"(`takePersistableUriPermission`)을 받아 앱을 껐다 켜도 저장해 둔 자막 파일을 다시 읽는다.
 - 화면 쪽 창구: `services/file_service.dart` (`FileService`). 아이폰은 아직 없음 — 부르면 "안드로이드에서만" 오류.
 - 홈(`features/home/home_screen.dart`, S1)은 [+ 영상 열기] + 최근 본 영상 카드(3-5). 디버그 빌드에는 개발용 인터넷 시험 영상 버튼이 있다 (가상 폰에 영상이 없어서).
+
+### 3-7. 같은 이름 자막 자동 (F5-2, D-020)
+- 왜 폴더 허락이 필요한가: 파일 고르기 창으로 고른 영상은 **그 파일 하나만** 읽을 권한이 있어 옆의 `영화.smi`를 볼 수 없다.
+- `pickFolder(near)`: `ACTION_OPEN_DOCUMENT_TREE` + 계속 읽기 권한. `near`(영상 주소)가 `com.android.externalstorage.documents` 주소면 문서 id의 마지막 `/` 앞을 폴더로 보고 `EXTRA_INITIAL_URI`로 그 폴더에서 창을 연다. "동영상" 모아 보기(`media` 주소)로 고른 영상은 폴더를 알 수 없어 기본 위치에서 열림.
+- `listSubtitleFiles(trees)`: 허락 폴더마다 `DocumentsContract` 자식 목록을 넓이 우선으로 하위 4단계까지 훑어 자막 확장자 파일의 (이름, 주소)를 모은다. 5000개를 보면 멈춤. 따로 일하는 줄. 권한이 풀린 폴더는 건너뜀.
+- 어떤 파일을 고를지는 순수 Dart `features/player/subtitles/same_name_subtitle.dart`의 `bestSameNameSubtitle` (`test/same_name_subtitle_test.dart`): 확장자만 다른 이름 우선 → `이름.ko.srt` 같은 영문 2~5자 언어 표시. 같은 순위면 SMI → SRT → ASS → SSA → VTT → SUB → TXT.
+- 재생 화면: 저장된 자막이 없을 때만 첫 화면이 그려진 뒤 `_autoFindSubtitle` → 허락 폴더가 없으면 앱이 켜져 있는 동안 한 번만 안내(스낵바) → [폴더 허락]이면 `_grantFolderAndFind`. 찾으면 영상마다 저장(3-5)하므로 다음부터는 폴더를 다시 훑지 않는다. 찾는 사이 사용자가 자막을 직접 고르면 덮어쓰지 않는다.
+
+### 3-8. 영상 열기 결과 (F2-5)
+- `PlayerService.open()`은 `OpenResult`(`opened`·`engineError`·`timedOut`)를 돌려준다. mpv는 열지 못해도 예외를 던지지 않고 기록(`player.stream.error`)만 남기므로, 영상 길이가 알려질 때까지 0.1초마다 보고 — 오류 기록 뒤 1.5초가 지나도 길이가 없으면 `engineError`, 15초면 `timedOut`.
+- 실패하면 재생 화면이 `FileService.canOpenAll`로 파일이 아직 열리는지 다시 보고 `features/player/open_failure.dart`의 `OpenFailure.classify`로 안내를 고른다 (못 열면 "찾을 수 없음", 엔진 오류면 "형식", 아니면 "너무 오래"). 형식 오류만 최근 목록에서 뺀다 (`test/open_failure_test.dart`).
+
+### 3-9. 재생 화면 버튼 보이기/숨기기·가로 화면 (F3)
+- 규칙은 순수 Dart `features/player/controls_visibility.dart`(`ControlsVisibility`, `test/controls_visibility_test.dart`): 보이고 + 재생 중 + 붙잡은 것 없음 → 3초 뒤 숨김. `touched()`는 3초를 다시 셈, `hold()`/`release()`는 판 열기·진행 막대 끄기가 붙잡는 횟수.
+  - **손가락 수를 세지 않는 이유**: 안드로이드의 "전체 화면 보기" 첫 안내 창처럼 시스템 창이 손 뗌 신호를 가져가면 수가 어긋나 영영 안 숨는다 (가상 폰에서 겪음).
+- 판은 모두 `_withPanel`로 감싸 열려 있는 동안 붙잡는다. 진행 막대(`_ProgressBar`)는 끄는 동안 붙잡고, 놓으면 0.1초 단위로 자른 시각으로 `PlayerService.jumpTo`(정확 탐색). 놓은 뒤 1초는 동그라미를 목표 자리에 붙잡아 탐색 중 옛 위치로 튀어 보이지 않게.
+- 가로/세로는 `MediaQuery` 방향으로 나눠 그린다(`_buildLandscape`·`_buildPortrait`). 가로에선 `SystemUiMode.immersiveSticky`(상태 표시줄 숨김), 세로·화면을 닫을 때는 `edgeToEdge`로 돌린다. 재생 상태는 화면이 아니라 `PlayerService`에 있어 돌려도 그대로.
+- 화면 꺼짐 방지·나가면 일시정지·돌아와도 멈춤은 media_kit `Video`의 `wakelock`·`pauseUponEnteringBackgroundMode`·`resumeUponEnteringForegroundMode` (기본값과 같지만 공부 앱의 약속이라 코드에 명시).
 
 ## 4. 개발 환경
 
