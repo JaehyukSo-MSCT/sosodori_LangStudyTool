@@ -26,7 +26,7 @@
 
 ## 2. 폴더 계획
 
-> 2026-12-15 현재 만들어진 것: `main.dart`, `features/home/home_screen.dart`(S1, 영상 열기·최근 목록), `services/file_service.dart`·`services/settings_store.dart`·`common/saved_settings.dart`·`common/recent_videos.dart`(파일 고르기·저장·최근 목록·이어 보기), `common/playback_speed.dart`(속도), `test/saved_settings_test.dart`·`test/recent_videos_test.dart`·`test/playback_speed_test.dart`, `features/player/player_screen.dart`, `features/player/seek/seek_target.dart`, `services/player_service.dart`, `common/time_format.dart`, `test/time_format_test.dart`, `test/seek_target_test.dart`, `features/player/subtitles/`(문장 목록·SMI·SRT/VTT·ASS/SSA·SUB/TXT 읽기·인코딩 판별·화면 그리기·줄바꿈·자막 설정·자막 판·시험용 자막), `test/subtitles_test.dart`·`subtitle_formats_test.dart`·`subtitle_settings_test.dart`·`sample_subtitle_test.dart`·`line_break_test.dart` (F1 뼈대 + F4 정확 이동 + F5·F6 자막 대부분). 나머지는 계획.
+> 2026-12-15 현재 만들어진 것: `main.dart`, `features/home/home_screen.dart`(S1, 영상 열기·최근 목록), `services/file_service.dart`·`services/settings_store.dart`·`common/saved_settings.dart`·`common/recent_videos.dart`(파일 고르기·저장·최근 목록·이어 보기), `common/playback_speed.dart`(속도), `test/saved_settings_test.dart`·`test/recent_videos_test.dart`·`test/playback_speed_test.dart`, `features/player/player_screen.dart`, `features/player/seek/seek_target.dart`, `services/player_service.dart`, `common/time_format.dart`, `test/time_format_test.dart`, `test/seek_target_test.dart`, `features/settings/settings_screen.dart`(S3), `common/haptics.dart`, `features/player/subtitles/embedded_subtitle.dart`(영상 안 자막), `features/player/subtitles/`(문장 목록·SMI·SRT/VTT·ASS/SSA·SUB/TXT 읽기·인코딩 판별·화면 그리기·줄바꿈·자막 설정·자막 판·시험용 자막), `test/subtitles_test.dart`·`subtitle_formats_test.dart`·`subtitle_settings_test.dart`·`sample_subtitle_test.dart`·`line_break_test.dart` (F1 뼈대 + F4 정확 이동 + F5·F6 자막 대부분). 나머지는 계획.
 
 ```
 lib/
@@ -119,7 +119,7 @@ docs/                  문서
 - `pickFolder(near)`: `ACTION_OPEN_DOCUMENT_TREE` + 계속 읽기 권한. `near`(영상 주소)가 `com.android.externalstorage.documents` 주소면 문서 id의 마지막 `/` 앞을 폴더로 보고 `EXTRA_INITIAL_URI`로 그 폴더에서 창을 연다. "동영상" 모아 보기(`media` 주소)로 고른 영상은 폴더를 알 수 없어 기본 위치에서 열림.
 - `listSubtitleFiles(trees)`: 허락 폴더마다 `DocumentsContract` 자식 목록을 넓이 우선으로 하위 4단계까지 훑어 자막 확장자 파일의 (이름, 주소)를 모은다. 5000개를 보면 멈춤. 따로 일하는 줄. 권한이 풀린 폴더는 건너뜀.
 - 어떤 파일을 고를지는 순수 Dart `features/player/subtitles/same_name_subtitle.dart`의 `bestSameNameSubtitle` (`test/same_name_subtitle_test.dart`): 확장자만 다른 이름 우선 → `이름.ko.srt` 같은 영문 2~5자 언어 표시. 같은 순위면 SMI → SRT → ASS → SSA → VTT → SUB → TXT.
-- 재생 화면: 저장된 자막이 없을 때만 첫 화면이 그려진 뒤 `_autoFindSubtitle` → 허락 폴더가 없으면 앱이 켜져 있는 동안 한 번만 안내(스낵바) → [폴더 허락]이면 `_grantFolderAndFind`. 찾으면 영상마다 저장(3-5)하므로 다음부터는 폴더를 다시 훑지 않는다. 찾는 사이 사용자가 자막을 직접 고르면 덮어쓰지 않는다.
+- 재생 화면: 영상이 열린 뒤 `_chooseSubtitleAfterOpen`(3-10의 순서)에서 저장된 자막이 없을 때 `_findSameNameSubtitle` → 그래도 없고 영상 안 자막도 없을 때, 허락 폴더가 하나도 없으면 앱이 켜져 있는 동안 한 번만 안내(스낵바) → [폴더 허락]이면 `_grantFolderAndFind`. 찾으면 영상마다 저장(3-5)하므로 다음부터는 폴더를 다시 훑지 않는다. 찾는 사이 사용자가 자막을 직접 고르면 덮어쓰지 않는다.
 
 ### 3-8. 영상 열기 결과 (F2-5)
 - `PlayerService.open()`은 `OpenResult`(`opened`·`engineError`·`timedOut`)를 돌려준다. mpv는 열지 못해도 예외를 던지지 않고 기록(`player.stream.error`)만 남기므로, 영상 길이가 알려질 때까지 0.1초마다 보고 — 오류 기록 뒤 1.5초가 지나도 길이가 없으면 `engineError`, 15초면 `timedOut`.
@@ -132,6 +132,22 @@ docs/                  문서
 - 가로/세로는 `MediaQuery` 방향으로 나눠 그린다(`_buildLandscape`·`_buildPortrait`). 가로에선 `SystemUiMode.immersiveSticky`(상태 표시줄 숨김), 세로·화면을 닫을 때는 `edgeToEdge`로 돌린다. 재생 상태는 화면이 아니라 `PlayerService`에 있어 돌려도 그대로.
 - 화면 꺼짐 방지·나가면 일시정지·돌아와도 멈춤은 media_kit `Video`의 `wakelock`·`pauseUponEnteringBackgroundMode`·`resumeUponEnteringForegroundMode` (기본값과 같지만 공부 앱의 약속이라 코드에 명시).
 
+
+### 3-10. 영상 안 자막 (D-021)
+- D-012대로 앱이 그린다: mpv가 지금 보여 줄 글자(`sub-text`)를 media_kit `player.stream.subtitle`로 받아 `subtitles/subtitle_layer.dart`의 `EngineSubtitleLayer`가 파일 자막과 같은 모양으로 그린다. 엔진 자체 그리기는 꺼 둔다(media_kit의 `sub-visibility=no` + `Video`의 `SubtitleViewConfiguration(visible: false)`).
+- 트랙 목록·고르기: `PlayerService.embeddedSubtitles`(`state.tracks.subtitle`에서 `auto`·`no`·외부 파일 트랙을 뺀 것), 열자마자는 목록이 늦게 와서 `embeddedSubtitlesSoon`(최대 1초 기다림). `selectEmbedded(id)`/`null`=끔. 이름·고르기 규칙은 순수 Dart `subtitles/embedded_subtitle.dart`(`label`, `pickEmbedded`: 저장한 id → "기본" 표시 → 첫 번째, `test/embedded_subtitle_test.dart`).
+- 싱크: `setSubtitleDelay` → mpv `sub-delay`(초, + = 늦게). **멈춰 있으면 mpv가 글자를 다시 고르지 않아** 같은 자리로 정확 탐색해 새로 고친다.
+- 재생 화면은 영상 안 자막도 `SubtitleSettings` 하나로 다룬다: 트랙마다 빈 문장 목록의 `SubtitleTrack`(이름만)을 만들어 언어 줄·싱크·켜짐을 그대로 쓰고, 바뀌면 `_applyEmbedded`가 엔진에 전한다. 영상마다 `VideoPrefs.embeddedTrackId`로 저장.
+- 고르는 순서(`_chooseSubtitleAfterOpen`, 영상이 열린 뒤): 저장한 파일 → 저장한 트랙 → 같은 이름 파일(3-7) → 영상 안 기본 트랙 → 폴더 허락 안내. 파일 자막을 고르면 `_leaveEmbedded`로 엔진 트랙을 끈다.
+
+### 3-11. ⋮ 메뉴 · 설정 화면 (S3)
+- ⋮: `showModalBottomSheet`가 고른 일(`VoidCallback`)을 돌려주고, 판이 닫힌 **뒤에** 실행한다 — 판 위에서 파일 창·새 화면을 열면 버튼 숨김 붙잡기(3-9)가 꼬이므로.
+- `features/settings/settings_screen.dart`(`SettingsScreen(store, fromPlayer)`): 값을 바꾸면 곧바로 `SettingsStore.saveApp`. 재생 화면은 돌아온 뒤 `store.app`을 다시 읽어 간격·크기·속도(`setRate`)를 맞추고, 인코딩이 바뀌었으면 지금 자막 파일을 다시 읽는다.
+- `AppPrefs`에 `haptics`(처음 true)·`subtitleEncoding`(`SubtitleEncoding.auto/cp949/utf8`). 진동은 `common/haptics.dart`의 `Haptics.tap()` 한 곳으로 모아 `Haptics.enabled`로 끈다. 인코딩은 `SubtitleDecoder(encoding:)` — BOM이 있으면 늘 BOM이 먼저, 그다음 고정 인코딩, `auto`면 기존 판별.
+- 폴더: `SettingsStore.removeSubtitleFolder` + `FileService.releaseFolder`(안드로이드 `releasePersistableUriPermission`). 이름 표시는 `folderLabel`(트리 주소 `/tree/` 뒤를 풀어 `Movies/study`, 다른 저장소는 `SD카드 · …`).
+- 지우기: `clearAllVideoPrefs`(`video:` 키 모두), `clearRecent`. 재생 중에는 막는다 — 열린 영상이 닫힐 때 다시 저장하므로.
+- 버전: `FileService.appVersion` → `MainActivity`의 `packageManager`(`versionName (versionCode)`). 라이선스: Flutter `showLicensePage` + `main.dart`의 `_addEngineLicenses`가 mpv·FFmpeg 안내를 `LicenseRegistry`에 더한다(패키지 목록에 자동으로 안 들어가서).
+- 홈은 최근 목록 바뀜 알림을 **다음 장면에서** 반영한다(`addPostFrameCallback`) — 재생 화면의 `initState`/`dispose` 중에도 알림이 와서 바로 `setState`하면 오류.
 ## 4. 개발 환경
 
 | 항목 | 내용 |
