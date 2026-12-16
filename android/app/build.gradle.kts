@@ -50,7 +50,8 @@ android {
     signingConfigs {
         if (releaseKeyFile.exists()) {
             create("release") {
-                storeFile = file(releaseKey.getProperty("storeFile"))
+                // 키 파일 이름은 keys 폴더 기준 — Windows PC에서도 Docker 빌드 상자 안에서도 같은 값으로 찾는다.
+                storeFile = File(releaseKeyFile.parentFile, releaseKey.getProperty("storeFile"))
                 storePassword = releaseKey.getProperty("storePassword")
                 keyAlias = releaseKey.getProperty("keyAlias")
                 keyPassword = releaseKey.getProperty("keyPassword")
