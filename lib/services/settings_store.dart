@@ -73,6 +73,28 @@ class SettingsStore {
     RecentVideos.opened(recent, uri: uri, name: name, now: DateTime.now()),
   );
 
+  /// 파일 고르기 창으로 영상을 골랐을 때 — 재생 화면을 열기 전에 부른다.
+  /// 같은 파일을 다른 주소로 다시 골랐으면 예전 줄과 영상마다 저장한 값(자막·싱크·구간)을
+  /// 새 주소로 옮긴다 ([RecentVideos.picked]).
+  Future<void> markPicked(String uri, String name, int? size) async {
+    final PickedResult r = RecentVideos.picked(
+      recent,
+      uri: uri,
+      name: name,
+      size: size,
+      now: DateTime.now(),
+    );
+    // 가장 최근에 본 예전 주소의 값부터 — 새 주소에 이미 값이 있으면 그대로 둔다.
+    for (final String from in r.movedFrom) {
+      final Object? oldPrefs = _read('$_videoPrefix$from');
+      if (oldPrefs != null && _read('$_videoPrefix$uri') == null) {
+        await _prefs.setString('$_videoPrefix$uri', jsonEncode(oldPrefs));
+      }
+      await _prefs.remove('$_videoPrefix$from');
+    }
+    await _saveRecent(r.list);
+  }
+
   /// 재생 중 마지막 위치 저장 (F9-1·F9-5). 재생 화면이 몇 초마다 부른다.
   Future<void> savePosition(String uri, Duration position, Duration duration) =>
       _saveRecent(

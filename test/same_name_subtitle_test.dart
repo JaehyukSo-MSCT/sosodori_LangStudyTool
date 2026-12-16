@@ -58,4 +58,43 @@ void main() {
     );
     expect(withoutSubtitleFolder(['a', 'b'], 'a'), ['b']);
   });
+
+  test('이름이 달라도 제목+연도가 같으면 (D-022) — 정확히 같은 이름이 먼저', () {
+    const String video = 'The Intern 2015.1080p.WEB-DL.x264.AC3.mkv';
+    expect(movieTitleKey(video), 'the intern 2015');
+    expect(
+      bestSameNameSubtitle(video, [
+        'The.Nanny.Diaries.2007.720p.smi',
+        'The.Intern.2015.HDRip.XviD.AC3-EVO.srt',
+      ]),
+      1,
+    );
+    // 정확히 같은 이름이 있으면 그쪽
+    expect(
+      bestSameNameSubtitle(video, [
+        'The.Intern.2015.HDRip.smi',
+        'The Intern 2015.1080p.WEB-DL.x264.AC3.srt',
+      ]),
+      1,
+    );
+    // 제목이 같아도 연도가 다르면 다른 영화
+    expect(bestSameNameSubtitle('Dune.2021.mkv', ['Dune.1984.smi']), isNull);
+  });
+
+  test('제목 열쇠: 회차·첫 낱말 연도·표시 없음', () {
+    expect(movieTitleKey('Friends.S01E01.720p.mkv'), 'friends s01e01');
+    expect(movieTitleKey('Show (2019) S01E02 [1080p].mkv'), 'show 2019 s01e02');
+    expect(movieTitleKey('2012.2009.BluRay.mkv'), '2012 2009');
+    expect(movieTitleKey('2012.mkv'), isNull);
+    expect(movieTitleKey('Home.Video.mp4'), isNull);
+    // 연도 없는 이름끼리는 제목이 같아도 고르지 않음 (엉뚱한 자막 방지)
+    expect(
+      bestSameNameSubtitle('Movie.HDRip.mkv', ['Movie.WEB-DL.smi']),
+      isNull,
+    );
+    expect(
+      bestSameNameSubtitle('Friends.S01E01.mkv', ['Friends.S01E02.smi']),
+      isNull,
+    );
+  });
 }

@@ -15,6 +15,7 @@ class RecentVideo {
     required this.openedAt,
     this.position = Duration.zero,
     this.duration = Duration.zero,
+    this.size,
   });
 
   /// 영상 주소 (`content://…`). 영상마다 저장한 값([VideoPrefs])의 이름표와 같다.
@@ -31,6 +32,10 @@ class RecentVideo {
 
   /// 전체 길이. 모르면 0 — 카드의 본 비율 막대와 "끝까지 봤는지" 판단에 쓴다.
   final Duration duration;
+
+  /// 파일 크기(바이트). 모르면 null (예전에 저장한 줄).
+  /// 같은 파일을 다른 주소로 골랐는지 알아보는 데 쓴다 — [RecentVideos.picked].
+  final int? size;
 
   /// 끝에서 이만큼 안쪽까지 봤으면 "다 본 것"으로 보고 다음엔 처음부터 튼다.
   /// 끝 1초 앞에서 다시 열려 바로 끝나 버리는 일을 막으려고.
@@ -52,16 +57,19 @@ class RecentVideo {
   }
 
   RecentVideo copyWith({
+    String? uri,
     String? name,
     DateTime? openedAt,
     Duration? position,
     Duration? duration,
+    int? size,
   }) => RecentVideo(
-    uri: uri,
+    uri: uri ?? this.uri,
     name: name ?? this.name,
     openedAt: openedAt ?? this.openedAt,
     position: position ?? this.position,
     duration: duration ?? this.duration,
+    size: size ?? this.size,
   );
 
   Map<String, Object?> toJson() => {
@@ -70,6 +78,7 @@ class RecentVideo {
     'openedAt': openedAt.millisecondsSinceEpoch,
     'positionMs': position.inMilliseconds,
     'durationMs': duration.inMilliseconds,
+    if (size != null) 'size': size,
   };
 
   /// 망가진 줄은 null — 목록에서 그 줄만 빠지고 앱은 죽지 않는다.
@@ -81,6 +90,7 @@ class RecentVideo {
     if (uri is! String || uri.isEmpty) return null;
     final Object? pos = json['positionMs'];
     final Object? dur = json['durationMs'];
+    final Object? size = json['size'];
     return RecentVideo(
       uri: uri,
       name: name is String && name.isNotEmpty ? name : uri,
@@ -89,6 +99,7 @@ class RecentVideo {
       ),
       position: Duration(milliseconds: pos is int && pos > 0 ? pos : 0),
       duration: Duration(milliseconds: dur is int && dur > 0 ? dur : 0),
+      size: size is int && size > 0 ? size : null,
     );
   }
 
@@ -99,10 +110,12 @@ class RecentVideo {
       other.name == name &&
       other.openedAt == openedAt &&
       other.position == position &&
-      other.duration == duration;
+      other.duration == duration &&
+      other.size == size;
 
   @override
-  int get hashCode => Object.hash(uri, name, openedAt, position, duration);
+  int get hashCode =>
+      Object.hash(uri, name, openedAt, position, duration, size);
 }
 
 /// 목록 규칙. 목록은 늘 "최근에 연 것이 맨 앞" 순서다.
@@ -124,6 +137,46 @@ class RecentVideos {
         old?.copyWith(name: name, openedAt: now) ??
         RecentVideo(uri: uri, name: name, openedAt: now);
     return [entry, ...list.where((v) => v.uri != uri)].take(maxCount).toList();
+  }
+
+  /// 파일 고르기 창으로 영상을 골랐을 때 (재생 화면을 열기 **전에**).
+  ///
+  /// 안드로이드 파일 창은 **같은 파일에도 고른 곳에 따라 다른 주소**를 준다 — "최근"에서 고르면
+  /// `media.documents/…video:123`, "Movies" 폴더에서 고르면 `externalstorage/…Movies/영화.mkv`.
+  /// 주소만 보면 같은 영화가 목록에 두 번 생기고 이어 보기도 안 된다 (대표 폰에서 겪음, 2026-12-16).
+  /// 그래서 **파일 이름과 크기가 같으면 같은 영상**으로 보고, 예전 줄을 새 주소로 옮긴다
+  /// (마지막 위치 그대로). 크기를 모르는 예전 줄은 이름만 같아도 같은 영상으로 본다.
+  ///
+  /// 같은 파일의 예전 줄이 여러 개면(이미 두 번 들어간 경우) 모두 하나로 합친다.
+  /// 돌려주는 [PickedResult.movedFrom]: 합친 예전 주소들 (영상마다 저장한 자막 값도 옮기라고).
+  static PickedResult picked(
+    List<RecentVideo> list, {
+    required String uri,
+    required String name,
+    required int? size,
+    required DateTime now,
+  }) {
+    // 같은 파일인데 주소가 다른 줄들 (목록이 최근 순이라 앞쪽이 가장 최근에 본 것).
+    final List<RecentVideo> others = [
+      for (final RecentVideo v in list)
+        if (v.uri != uri &&
+            v.name == name &&
+            (v.size == null || size == null || v.size == size))
+          v,
+    ];
+    final RecentVideo? old =
+        find(list, uri) ?? (others.isEmpty ? null : others.first);
+    final Set<String> moved = {for (final RecentVideo v in others) v.uri};
+    final RecentVideo entry =
+        old?.copyWith(uri: uri, name: name, openedAt: now, size: size) ??
+        RecentVideo(uri: uri, name: name, openedAt: now, size: size);
+    return PickedResult(
+      [
+        entry,
+        ...list.where((v) => v.uri != uri && !moved.contains(v.uri)),
+      ].take(maxCount).toList(),
+      moved.toList(),
+    );
   }
 
   /// 재생 중 위치 저장. 목록에 없는 영상이면 그대로 둔다 (열 때 [opened]가 먼저 넣는다).
@@ -169,4 +222,13 @@ class RecentVideos {
     }
     return out.take(maxCount).toList();
   }
+}
+
+/// [RecentVideos.picked]의 결과.
+class PickedResult {
+  const PickedResult(this.list, this.movedFrom);
+  final List<RecentVideo> list;
+
+  /// 새 주소로 합친 예전 주소들 (가장 최근에 본 것부터). 없으면 빈 목록.
+  final List<String> movedFrom;
 }

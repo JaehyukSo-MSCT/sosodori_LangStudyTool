@@ -173,4 +173,119 @@ void main() {
       expect(RecentVideos.fromJson({'uri': 'a'}), isEmpty);
     });
   });
+
+  group('같은 파일을 다른 주소로 다시 고름 (picked)', () {
+    final DateTime t0 = DateTime(2026, 12, 16, 15);
+    final DateTime t1 = DateTime(2026, 12, 16, 16);
+    const String mediaUri = 'content://media.documents/document/video%3A126';
+    const String fileUri =
+        'content://externalstorage/document/Movies%2FIntern.mkv';
+    final List<RecentVideo> before = [
+      RecentVideo(
+        uri: 'content://x/other.mkv',
+        name: 'Other.mkv',
+        openedAt: t0,
+      ),
+      RecentVideo(
+        uri: mediaUri,
+        name: 'Intern.mkv',
+        openedAt: t0,
+        position: const Duration(minutes: 1, milliseconds: 29500),
+        duration: const Duration(hours: 2),
+        size: 3588674588,
+      ),
+    ];
+
+    test('이름·크기가 같으면 예전 줄을 새 주소로 옮기고 위치는 그대로', () {
+      final PickedResult r = RecentVideos.picked(
+        before,
+        uri: fileUri,
+        name: 'Intern.mkv',
+        size: 3588674588,
+        now: t1,
+      );
+      expect(r.movedFrom, [mediaUri]);
+      expect(r.list.length, 2);
+      expect(r.list.first.uri, fileUri);
+      expect(r.list.first.openedAt, t1);
+      expect(
+        r.list.first.resumePosition,
+        const Duration(minutes: 1, milliseconds: 29500),
+      );
+      expect(r.list.where((v) => v.uri == mediaUri), isEmpty);
+    });
+
+    test('크기가 다르면 다른 영상 (같은 이름 다른 파일)', () {
+      final PickedResult r = RecentVideos.picked(
+        before,
+        uri: fileUri,
+        name: 'Intern.mkv',
+        size: 123,
+        now: t1,
+      );
+      expect(r.movedFrom, isEmpty);
+      expect(r.list.length, 3);
+      expect(r.list.first.position, Duration.zero);
+    });
+
+    test('크기를 모르는 예전 줄은 이름만 같아도 같은 영상', () {
+      final List<RecentVideo> old = [
+        RecentVideo(uri: mediaUri, name: 'Intern.mkv', openedAt: t0),
+      ];
+      final PickedResult r = RecentVideos.picked(
+        old,
+        uri: fileUri,
+        name: 'Intern.mkv',
+        size: 5,
+        now: t1,
+      );
+      expect(r.movedFrom, [mediaUri]);
+      expect(r.list.single.size, 5);
+    });
+
+    test('같은 주소로 다시 고르면 옮김 없이 맨 앞으로, 크기 기록', () {
+      final PickedResult r = RecentVideos.picked(
+        before,
+        uri: mediaUri,
+        name: 'Intern.mkv',
+        size: 3588674588,
+        now: t1,
+      );
+      expect(r.movedFrom, isEmpty);
+      expect(r.list.first.uri, mediaUri);
+      expect(r.list.length, 2);
+    });
+
+    test('크기는 저장했다 다시 읽힌다', () {
+      final RecentVideo v = before[1];
+      expect(RecentVideo.fromJson(v.toJson()), v);
+    });
+
+    test('이미 두 번 들어간 같은 영상은 하나로 합침 (가장 최근 위치)', () {
+      final List<RecentVideo> twice = [
+        RecentVideo(
+          uri: fileUri,
+          name: 'Intern.mkv',
+          openedAt: t1,
+          position: const Duration(seconds: 22),
+        ),
+        RecentVideo(
+          uri: mediaUri,
+          name: 'Intern.mkv',
+          openedAt: t0,
+          position: const Duration(seconds: 89),
+        ),
+      ];
+      final PickedResult r = RecentVideos.picked(
+        twice,
+        uri: 'content://third',
+        name: 'Intern.mkv',
+        size: 9,
+        now: t1,
+      );
+      expect(r.movedFrom, [fileUri, mediaUri]);
+      expect(r.list.single.uri, 'content://third');
+      expect(r.list.single.position, const Duration(seconds: 22));
+    });
+  });
 }

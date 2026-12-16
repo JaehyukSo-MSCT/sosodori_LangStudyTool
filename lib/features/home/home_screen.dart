@@ -101,6 +101,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     if (picked == null) return; // 그냥 닫음
     // 전에 본 영상을 다시 고른 경우에도 마지막 위치부터 이어 본다 (S1 [+ 영상 열기]).
+    // 같은 파일이 다른 주소로 왔을 수 있어 먼저 목록·저장값을 새 주소로 맞춘다.
+    await widget.store.markPicked(picked.uri, picked.name, picked.size);
+    if (!mounted) return;
     await _play(uri: picked.uri, title: picked.name);
   }
 
