@@ -98,6 +98,7 @@ docs/                  문서
 - `services/settings_store.dart`: `shared_preferences`의 "미리 읽어 두기"(`SharedPreferencesWithCache`) 방식. `main()`에서 앱이 뜨기 전에 한 번 모두 읽고, 화면에 넘긴다 — 재생 화면이 처음값으로 깜빡이지 않게.
 - 저장 칸: `app` = 앱 전체 값(이동 간격·자막 글자 크기·속도), `video:<영상 주소>` = 영상마다 값(자막 켜짐·언어 번호·싱크·자막 파일 주소/이름·구간 반복), `subtitleFolders` = 같은 이름 자막을 찾을 허락 폴더 주소 목록(3-7). 값은 JSON.
 - 값 모양과 JSON 읽기·쓰기는 `common/saved_settings.dart`(순수 Dart, `test/saved_settings_test.dart`). 읽을 때 망가진 칸은 그 칸만 처음값으로.
+- **같은 파일 알아보기 (D-022)**: 안드로이드 파일 창은 같은 파일에도 고른 곳에 따라 다른 주소(`media.documents/…video:N` / `externalstorage/…`)를 준다. 홈이 재생 화면을 열기 전에 `SettingsStore.markPicked(uri, name, size)` → `RecentVideos.picked`가 이름+크기가 같은 예전 줄을 새 주소로 합치고, `video:<예전 주소>` 저장값도 옮긴다. 저장값의 이름표는 여전히 주소다.
 - 재생 화면은 값이 바뀔 때마다 바로 저장한다 (저장 버튼 없음, 앱이 갑자기 꺼져도 남게).
 - 영상 구분 키 = 파일 고르기 창이 준 `content://` 주소. 파일을 옮기면 다른 영상으로 본다 (알아보기는 나중, D-015). 단, 가상 폰에서 같은 저장소 안 이름 바꾸기·폴더 옮기기(`mv`)는 안드로이드가 주소를 따라가 그대로 열렸다 (2026-12-15).
 - **최근 목록·마지막 위치** (F2-3·F2-4·F9-1·F9-5): 저장 칸 `recent` = `[{주소, 이름, 본 시각, 위치ms, 길이ms}]`, 최근 것이 앞, 최대 50개. 규칙(맨 앞 올리기·지우기·이어 볼 위치·망가진 줄 빼기)은 `common/recent_videos.dart`(순수 Dart, `test/recent_videos_test.dart`).
@@ -118,7 +119,7 @@ docs/                  문서
 - 왜 폴더 허락이 필요한가: 파일 고르기 창으로 고른 영상은 **그 파일 하나만** 읽을 권한이 있어 옆의 `영화.smi`를 볼 수 없다.
 - `pickFolder(near)`: `ACTION_OPEN_DOCUMENT_TREE` + 계속 읽기 권한. `near`(영상 주소)가 `com.android.externalstorage.documents` 주소면 문서 id의 마지막 `/` 앞을 폴더로 보고 `EXTRA_INITIAL_URI`로 그 폴더에서 창을 연다. "동영상" 모아 보기(`media` 주소)로 고른 영상은 폴더를 알 수 없어 기본 위치에서 열림.
 - `listSubtitleFiles(trees)`: 허락 폴더마다 `DocumentsContract` 자식 목록을 넓이 우선으로 하위 4단계까지 훑어 자막 확장자 파일의 (이름, 주소)를 모은다. 5000개를 보면 멈춤. 따로 일하는 줄. 권한이 풀린 폴더는 건너뜀.
-- 어떤 파일을 고를지는 순수 Dart `features/player/subtitles/same_name_subtitle.dart`의 `bestSameNameSubtitle` (`test/same_name_subtitle_test.dart`): 확장자만 다른 이름 우선 → `이름.ko.srt` 같은 영문 2~5자 언어 표시. 같은 순위면 SMI → SRT → ASS → SSA → VTT → SUB → TXT.
+- 어떤 파일을 고를지는 순수 Dart `features/player/subtitles/same_name_subtitle.dart`의 `bestSameNameSubtitle` (`test/same_name_subtitle_test.dart`): 확장자만 다른 이름 우선 → `이름.ko.srt` 같은 영문 2~5자 언어 표시. 같은 순위면 SMI → SRT → ASS → SSA → VTT → SUB → TXT. 셋째 순위로 `movieTitleKey`(제목+연도 또는 제목+S01E01)가 같은 자막 (D-022).
 - 재생 화면: 영상이 열린 뒤 `_chooseSubtitleAfterOpen`(3-10의 순서)에서 저장된 자막이 없을 때 `_findSameNameSubtitle` → 그래도 없고 영상 안 자막도 없을 때, 허락 폴더가 하나도 없으면 앱이 켜져 있는 동안 한 번만 안내(스낵바) → [폴더 허락]이면 `_grantFolderAndFind`. 찾으면 영상마다 저장(3-5)하므로 다음부터는 폴더를 다시 훑지 않는다. 찾는 사이 사용자가 자막을 직접 고르면 덮어쓰지 않는다.
 
 ### 3-8. 영상 열기 결과 (F2-5)
