@@ -276,6 +276,20 @@
 
 ---
 
+### D-025. 배포본 서명 키는 PC의 `<사용자 폴더>\keys`에 두고, 배포본은 Docker 안에서 만든다
+
+- **날짜**: 2026-12-16 ~ 12-17 (대표 결정 — 비밀번호는 무작위로 만들어 keys 폴더에, 만드는 곳은 Docker 추천안)
+- **결정**
+  - **서명 키**(배포본에 찍는 도장, 앱 업데이트 때 같은 키여야 덮어쓰기 됨): `C:\Users\Jaehyuk So\keys\langstudytool-release.jks` + 같은 폴더의 `key.properties`(무작위 비밀번호·별칭). **저장소 밖**에 두고 절대 커밋하지 않는다. `android/app/build.gradle.kts`가 `<사용자 폴더>/keys/key.properties`를 읽어 배포본에 서명한다 (없으면 서명 없이 만들어짐).
+  - 대표는 **keys 폴더를 통째로 백업**한다 (USB·개인 클라우드). 키나 비밀번호를 잃으면 같은 앱으로 업데이트할 수 없다 — 지우고 새로 깔아야 하고, 그때 공부 기록이 사라진다.
+  - **배포본 만들기**: `powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1` → `build\release\LangStudyTool-<버전>.apk`. Docker 상자(`ghcr.io/cirruslabs/flutter`) 안 리눅스에서 PC와 같은 Flutter 판(3.50.2)으로 만든다. 상자 안 명령은 `scripts/build-release-inside.sh`.
+- **이유**
+  - Windows **스마트 앱 컨트롤**(PC 보안 기능)이 배포본에만 쓰는 Flutter 도구(`gen_snapshot.exe`·`font-subset.exe`)를 막는다. 개발용(테스트 앱)은 그 도구를 안 써서 된다.
+  - 스마트 앱 컨트롤을 끄면 Windows를 다시 깔기 전에는 못 켠다 → 끄지 않는다. GitHub에서 만드는 방법은 키를 GitHub에 올려야 해서, PC 안에서 끝나는 Docker를 골랐다.
+- **대가**: Docker Desktop과 C 드라이브 공간이 필요하다 (상자 약 7GB + 내려받은 도구 보관함). 처음 한 번은 약 25분, 그다음은 몇 분.
+
+---
+
 ## 미정 (대표 결정 필요)
 
 | 번호 | 무엇 | 선택지 | 추천 |

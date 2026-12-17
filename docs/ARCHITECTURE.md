@@ -175,4 +175,17 @@ flutter run -d emulator-5554 --dart-define=LST_EMULATOR=true
 ```
 
 - **`--dart-define=LST_EMULATOR=true`를 꼭 붙인다.** 가상 폰의 GPU 흉내는 mpv 기본 영상 출력(`vo=gpu`)과 맞지 않아 소리·시간은 흐르는데 화면만 까맣다. 이 옵션을 주면 `PlayerService`가 `vo=mediacodec_embed`(해독기가 화면에 바로 그림)로 바꾼다. **실제 폰 빌드에는 붙이지 않는다** (기본값이 더 검증됨).
-- 빌드·실행은 대표의 PowerShell에서 한다. Claude 앱 안에서 돌리면 Gradle이 "loopback connection" 오류로 멈추고, 라이브러리 내려받기도 앱 전용 폴더에 들어가 대표 PowerShell에서 안 보인다 (그때는 `flutter pub get`을 다시).
+- 빌드·실행은 대표의 PowerShell에서 한다 (터미널 패널도 됨). Claude 앱 안에서 돌리면 Gradle이 "loopback connection" 오류로 멈추고, 라이브러리 내려받기도 앱 전용 폴더에 들어가 대표 PowerShell에서 안 보인다 (그때는 `flutter pub get`을 다시).
+
+### 4-2. 배포본(prod) 만들기 (D-025)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1
+```
+
+- 결과: `build\release\LangStudyTool-<버전>.apk` — 앱 주소 `com.sosodori.langstudytool`, 이름 "LangStudyTool", 서명은 `<사용자 폴더>\keys`의 키.
+- **Docker Desktop이 켜져 있어야 한다.** Windows의 `flutter build apk --release`는 스마트 앱 컨트롤이 배포본 도구(`gen_snapshot.exe`·`font-subset.exe`)를 막아 실패한다 → Docker 상자 `ghcr.io/cirruslabs/flutter:stable` 안 리눅스에서 만든다.
+- 스크립트가 하는 일: 저장소를 읽기 전용으로 넣고 상자 안에 복사(Windows용 `build`·`.dart_tool`·`local.properties`와 안 섞이게) → 상자의 Flutter를 PC와 같은 판(`$flutterVersion`, 지금 3.50.2)으로 맞춤 → `flutter build apk --release` → APK를 `build\release`로. 상자 안 명령은 `scripts/build-release-inside.sh`(줄 끝 LF, `.gitattributes`).
+- 내려받은 것은 Docker 볼륨 `lst-gradle`·`lst-pub`·`lst-flutter`·`lst-android`에 남는다 → 처음 약 25분, 다음부터 몇 분. Flutter 판을 올리면 `$flutterVersion`도 같이 고친다.
+- 서명 확인: `apksigner verify --print-certs <apk>`의 SHA-256이 키 인증서와 같아야 한다 (첫 배포본 `0e5177…2719`).
+- 폰에 깔 때: 같은 주소의 앱이 **다른 키로** 깔려 있으면 덮어쓰기가 안 된다 (지우고 깔아야 함 — 기록 사라짐). 같은 키 배포본끼리는 `adb install -r`로 기록을 지킨 채 업데이트된다.

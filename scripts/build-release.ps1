@@ -10,7 +10,9 @@
 #
 # - 저장소는 읽기 전용으로 넣고 상자 안에 복사해서 만든다 — Windows용 build·.dart_tool·
 #   local.properties(Flutter 위치가 C:\ 경로)와 섞이지 않게.
-# - Gradle·패키지 내려받은 것은 Docker 볼륨(lst-gradle, lst-pub)에 남겨 두 번째부터 빨라진다.
+# - 내려받은 것(Gradle·패키지·Flutter 판 바꾼 것·안드로이드 NDK 등)은 Docker 볼륨
+#   (lst-gradle, lst-pub, lst-flutter, lst-android)에 남겨 두 번째부터 빨라진다.
+#   처음 쓰면 Docker가 상자 안의 Flutter·안드로이드 도구를 볼륨에 복사해 둔다.
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -32,5 +34,7 @@ docker run --rm `
     -v "${out}:/out" `
     -v lst-gradle:/root/.gradle `
     -v lst-pub:/root/.pub-cache `
+    -v lst-flutter:/sdks/flutter `
+    -v lst-android:/opt/android-sdk-linux `
     $image bash /src/scripts/build-release-inside.sh $flutterVersion
 if ($LASTEXITCODE -ne 0) { throw "배포본 만들기 실패 (위 기록 참고)" }

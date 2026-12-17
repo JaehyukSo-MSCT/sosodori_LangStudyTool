@@ -29,6 +29,6 @@ flutter --version | head -1
 flutter pub get
 flutter build apk --release
 
-ver="$(grep '^version:' pubspec.yaml | awk '{print $2}')"
+ver="$(grep '^version:' pubspec.yaml | awk '{print $2}' | tr -d '\r')"  # pubspec이 Windows 줄 끝(CRLF)이면 \r이 이름에 섞임
 cp build/app/outputs/flutter-apk/app-release.apk "/out/LangStudyTool-$ver.apk"
 echo "완료: build/release/LangStudyTool-$ver.apk"
