@@ -7,7 +7,7 @@
 
 ## ✅ 완료
 
-- **2026-12-17 첫 배포본 만듦·설치 (D-025)**: `build\release\LangStudyTool-1.0.0+1.apk` (94MB). 앱 주소 `com.sosodori.langstudytool`, 이름 "LangStudyTool", 서명이 keys 폴더의 키와 같음(SHA-256 `0e5177…2719`) 확인. 폰의 옛 개발 버전을 지우고(대표 확인) 설치 → 홈 화면 정상.
+- **2026-12-17 첫 배포본 만듦·설치 (D-025)**: `build\release\LangStudyTool-1.0.0+1.apk` (94MB). 앱 주소 `com.sosodori.langstudytool`, 이름 "LangStudyTool", 서명이 keys 폴더의 키와 같음(SHA-256 `0e5177…2719`) 확인. 폰의 옛 개발 버전을 지우고(대표 확인) 설치 → 홈 화면 정상. 대표가 keys 폴더 백업 완료.
   - 서명 키는 2026-12-16에 만듦 — `<사용자 폴더>\keys`, 비밀번호는 무작위로 `key.properties`에.
   - Windows 스마트 앱 컨트롤이 배포본 도구를 막아 Docker 안에서 만들기로 (대표 결정). `scripts\build-release.ps1`.
   - 겪은 것: ① 빌드 상자를 받다가 **C 드라이브가 꽉 참** → 프로젝트 `build` 폴더, 임시 폴더의 `flutter_tools` 찌꺼기 23개(약 4.8GB)·진단 기록을 지움(대표 확인). ② PowerShell이 docker에 넘기는 여러 줄 명령의 따옴표를 깨뜨림 → 상자 안 명령을 `build-release-inside.sh`로 뺌. ③ NDK(1GB 넘음) 받기가 느려 처음엔 25분 → Flutter·안드로이드 도구도 Docker 볼륨에 남기게 함. ④ `pubspec.yaml` 줄 끝(CRLF) 때문에 APK 이름에 보이지 않는 글자가 섞임 → 뺌.
@@ -162,7 +162,7 @@
 
 ## ⏭ 다음 할 일
 
-1. keys 폴더 백업(대표) — 끝나면 "서명 키 보관" 체크. 테스트 앱은 다음에 고칠 게 생길 때까지 지워도 됨 (D-024). 실기기 확인(TEST_CHECKLIST)은 대표가 쓰면서 계속
+1. 테스트 앱은 다음에 고칠 게 생길 때까지 지워도 됨 (D-024). 실기기 확인(TEST_CHECKLIST)은 대표가 쓰면서 계속
 2. 폰 없이 만들 것은 거의 끝남 — 이제 대부분 실기기 확인(TEST_CHECKLIST)만 남음. 그다음 아이폰(4단계) 준비
 
 ## 📌 기억할 사항
